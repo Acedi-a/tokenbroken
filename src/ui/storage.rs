@@ -8,11 +8,20 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Layout {
+    #[default]
+    Stacked,
+    Columns,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct View {
     pub filters: Filters,
     pub sort: Option<BreakdownSort>,
+    pub layout: Layout,
 }
 
 pub(super) fn config_path() -> Option<PathBuf> {
@@ -176,6 +185,7 @@ mod tests {
                 by_day: true,
                 unpriced_only: true,
             },
+            layout: Layout::Columns,
             sort: Some(BreakdownSort {
                 column: BreakdownColumn::Origin,
                 descending: true,

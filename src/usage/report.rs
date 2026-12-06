@@ -347,14 +347,13 @@ pub fn day(timestamp: i64) -> Option<NaiveDate> {
     )
 }
 
-pub fn summarize(
+fn report_range(
     records: &[Record],
-    filters: &Filters,
-    pricing: &Pricing,
+    period: Period,
     now: DateTime<Local>,
-) -> Report {
+) -> (ReportRange, usize, &'static str) {
     let today = now.date_naive();
-    let (start, end) = match filters.period {
+    let (start, end) = match period {
         Period::Hours24 => (today - Days::new(1), today),
         Period::Days7 => (today - Days::new(6), today),
         Period::Days30 => (today - Days::new(29), today),
@@ -377,7 +376,7 @@ pub fn summarize(
     } else {
         1
     };
-    let grouped_hours = filters.period == Period::Hours24;
+    let grouped_hours = period == Period::Hours24;
     let range = ReportRange {
         start,
         end,
@@ -401,6 +400,16 @@ pub fn summarize(
             },
         )
     };
+    (range, slots, grouping)
+}
+
+pub fn summarize(
+    records: &[Record],
+    filters: &Filters,
+    pricing: &Pricing,
+    now: DateTime<Local>,
+) -> Report {
+    let (range, slots, grouping) = report_range(records, filters.period, now);
     let mut report = Report {
         grouping,
         range: Some(range),

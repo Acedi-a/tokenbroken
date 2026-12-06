@@ -53,6 +53,23 @@ fn omp_imports_replies_and_auxiliary_calls_separately_from_pi() {
 }
 
 #[test]
+fn message_import_skips_damaged_lines_and_keeps_valid_records() {
+    let input = br#"{"type":"session","sessionId":"session-1","projectPath":"/tmp/project"}
+{"type":"message","usage": broken}
+{"type":"message","timestamp":"invalid","message":{"role":"assistant","usage":{"input":99}}}
+{"type":"message","id":"valid","timestamp":"2026-12-04T15:48:13Z","message":{"role":"assistant","model":"demo","usage":{"input":12,"output":3}}}
+"#;
+    for (format, agent) in [(Format::Pi, Agent::Pi), (Format::Omp, Agent::Omp)] {
+        let rows = messages::read_messages(&input[..], "fallback".into(), format).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].agent, agent);
+        assert_eq!(rows[0].session, "session-1");
+        assert_eq!(rows[0].project.as_deref(), Some("/tmp/project"));
+        assert_eq!(rows[0].tokens.total(), 15);
+    }
+}
+
+#[test]
 fn identities_can_link_across_antigravity_steps_and_generations() {
     let row = |id: &str, aliases: &[&str], input: u64| {
         let mut record = Record::new(

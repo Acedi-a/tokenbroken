@@ -3,7 +3,9 @@ mod table;
 use chart::{mix, plot};
 pub(super) use table::table_cell;
 
-use super::{ACCENT, BAR, BG, FG, LINE, MUTED, PANEL, SURFACE, State, breakdown_column, color};
+use super::{
+    ACCENT, BAR, BG, FG, LINE, Layout, MUTED, PANEL, SURFACE, State, breakdown_column, color,
+};
 use crate::usage::{Agent, BreakdownColumn, Metric, compact, usd};
 use fltk::{
     draw,
@@ -50,13 +52,14 @@ pub struct Icons(Vec<(Agent, PngImage)>);
 
 impl Icons {
     pub fn new() -> Self {
-        let images: [(Agent, &[u8]); 6] = [
+        let images: [(Agent, &[u8]); 7] = [
             (Agent::Codex, include_bytes!("../../assets/codex.png")),
             (
                 Agent::Antigravity,
                 include_bytes!("../../assets/antigravity.png"),
             ),
             (Agent::Pi, include_bytes!("../../assets/pi.png")),
+            (Agent::Omp, include_bytes!("../../assets/omp.png")),
             (Agent::OpenCode, include_bytes!("../../assets/opencode.png")),
             (
                 Agent::CommandCode,
@@ -190,28 +193,51 @@ pub(super) fn selector_with_icon(control: &mut Choice, label: &str, icon: Option
     draw::draw_line(x, y + 2, x + 4, y - 2);
 }
 
-fn panels(frame: &Frame) -> (Rect, Rect) {
-    let x = frame.x() + 14;
-    let y = frame.y();
-    let width = frame.w() - 28;
+fn panels(area: Rect, layout: Layout) -> (Rect, Rect, Rect) {
+    let x = area.x + 14;
+    let y = area.y;
+    let width = area.w - 28;
+    if layout == Layout::Columns {
+        let summary_height = 247;
+        let metrics_y = area.bottom() - 110;
+        let chart_y = y + summary_height + 10;
+        return (
+            Rect::new(x, y, width, summary_height),
+            Rect::new(x, chart_y, width, metrics_y - chart_y - 10),
+            Rect::new(x, metrics_y, width, 88),
+        );
+    }
     let summary = (width * 29 / 100).clamp(241, 329);
-    let height = frame.h() - 113;
+    let height = area.h - 113;
     (
         Rect::new(x, y, summary, height),
         Rect::new(x + summary + 12, y, width - summary - 12, height),
+        Rect::new(x, y + height + 12, width, 56),
     )
 }
 
-pub(crate) fn plot_bounds(frame: &Frame) -> Rect {
-    let (_, panel) = panels(frame);
-    Rect::new(panel.x + 67, panel.y + 60, panel.w - 88, panel.h - 124)
+fn chart_bounds(panel: Rect, layout: Layout) -> Rect {
+    let padding = if layout == Layout::Columns { 108 } else { 124 };
+    Rect::new(panel.x + 67, panel.y + 60, panel.w - 88, panel.h - padding)
+}
+
+pub(super) fn plot_bounds(frame: &Frame, layout: Layout) -> Rect {
+    let area = Rect::new(frame.x(), frame.y(), frame.w(), frame.h());
+    chart_bounds(panels(area, layout).1, layout)
 }
 
 pub(super) fn dashboard(frame: &Frame, state: &State, icons: &mut Icons, hover: Option<i32>) {
-    let (left, right) = panels(frame);
-    fill(Rect::new(frame.x(), frame.y(), frame.w(), frame.h()), BG);
+    let area = Rect::new(frame.x(), frame.y(), frame.w(), frame.h());
+    let layout = state.view.layout;
+    let (summary, chart, metrics) = panels(area, layout);
+    fill(area, BG);
+    draw_summary(summary, state, icons);
+    draw_chart(chart, state, hover);
+    draw_metrics(metrics, state);
+}
+
+fn draw_summary(left: Rect, state: &State, icons: &mut Icons) {
     rounded(left, 10, PANEL);
-    rounded(right, 10, PANEL);
     let report = &state.report;
     let total = report.total;
     let metric = state.view.filters.metric;
@@ -315,13 +341,17 @@ pub(super) fn dashboard(frame: &Frame, state: &State, icons: &mut Icons, hover: 
             Align::Left,
         );
     }
+}
 
+fn draw_chart(right: Rect, state: &State, hover: Option<i32>) {
+    rounded(right, 10, PANEL);
+    let metric = state.view.filters.metric;
     let title = match metric {
         Metric::Tokens => "Consumo",
         Metric::Cost => "Coste",
     };
     text(
-        &format!("{title} {}", report.grouping),
+        &format!("{title} {}", state.report.grouping),
         Rect::new(right.x + 15, right.y + 11, right.w - 30, 23),
         17,
         FG,
@@ -329,9 +359,15 @@ pub(super) fn dashboard(frame: &Frame, state: &State, icons: &mut Icons, hover: 
         Align::Left,
     );
     text(
-        match metric {
-            Metric::Tokens => "Tokens por agente · Haz clic en la gráfica para ver sesiones",
-            Metric::Cost => "USD por agente · Haz clic en la gráfica para ver sesiones",
+        match (metric, state.view.layout) {
+            (Metric::Tokens, Layout::Columns) => "Tokens por agente · Pulsa para ver sesiones",
+            (Metric::Cost, Layout::Columns) => "USD por agente · Pulsa para ver sesiones",
+            (Metric::Tokens, Layout::Stacked) => {
+                "Tokens por agente · Haz clic en la gráfica para ver sesiones"
+            }
+            (Metric::Cost, Layout::Stacked) => {
+                "USD por agente · Haz clic en la gráfica para ver sesiones"
+            }
         },
         Rect::new(right.x + 15, right.y + 35, right.w - 30, 17),
         11,
@@ -339,11 +375,12 @@ pub(super) fn dashboard(frame: &Frame, state: &State, icons: &mut Icons, hover: 
         Font::Helvetica,
         Align::Left,
     );
-    plot(plot_bounds(frame), state, hover);
+    plot(chart_bounds(right, state.view.layout), state, hover);
+}
 
-    let x = left.x;
-    let y = left.bottom() + 12;
-    let width = right.right() - x;
+fn draw_metrics(bounds: Rect, state: &State) {
+    let total = state.report.total;
+    let columns = state.view.layout == Layout::Columns;
     let metrics = [
         ("Entrada sin caché", compact(total.tokens.input)),
         ("Caché leída", compact(total.tokens.read)),
@@ -358,16 +395,19 @@ pub(super) fn dashboard(frame: &Frame, state: &State, icons: &mut Icons, hover: 
             },
         ),
     ];
-    rounded(Rect::new(x, y, width, 56), 8, PANEL);
-    let metric_width = width / metrics.len() as i32;
+    rounded(bounds, 8, PANEL);
+    let per_row = if columns { 3 } else { 5 };
+    let metric_width = bounds.w / per_row;
     for (index, (name, value)) in metrics.into_iter().enumerate() {
-        let left = x + index as i32 * metric_width;
-        if index > 0 {
-            vline(left, y + 10, 36, LINE);
+        let index = index as i32;
+        let left = bounds.x + index % per_row * metric_width;
+        let y = bounds.y + index / per_row * 42;
+        if index % per_row > 0 {
+            vline(left, y + 10, if columns { 28 } else { 36 }, LINE);
         }
         text(
             name,
-            Rect::new(left + 12, y + 6, metric_width - 20, 18),
+            Rect::new(left + 10, y + 4, metric_width - 16, 18),
             11,
             MUTED,
             Font::Helvetica,
@@ -375,14 +415,43 @@ pub(super) fn dashboard(frame: &Frame, state: &State, icons: &mut Icons, hover: 
         );
         text(
             &value,
-            Rect::new(left + 12, y + 24, metric_width - 20, 24),
-            18,
+            Rect::new(left + 10, y + 21, metric_width - 16, 24),
+            if columns { 16 } else { 18 },
             FG,
             Font::HelveticaBold,
             Align::Left,
         );
     }
-    mix(Rect::new(x, y + 68, width, 33), total.tokens);
+    mix(
+        Rect::new(bounds.x, bounds.bottom() + 12, bounds.w, 33),
+        total.tokens,
+        !columns,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dashboard_fits_at_minimum_window_size_in_both_layouts() {
+        // The body begins below the header and toolbar and ends above the status bar.
+        for (layout, width, height) in [(Layout::Stacked, 960, 360), (Layout::Columns, 384, 512)] {
+            let area = Rect::new(0, 150, width, height);
+            let (summary, chart, metrics) = panels(area, layout);
+            let plot = chart_bounds(chart, layout);
+            assert!(plot.w >= 70 && plot.h > 0);
+            assert!(plot.bottom() + 48 <= chart.bottom());
+            assert!(metrics.y > chart.bottom());
+            assert!(metrics.bottom() + 18 <= area.bottom());
+            if layout == Layout::Columns {
+                assert_eq!(summary.w, chart.w);
+                assert!(chart.y > summary.bottom());
+            } else {
+                assert!(chart.x > summary.right());
+            }
+        }
+    }
 }
 
 fn series(agent: Agent) -> u32 {

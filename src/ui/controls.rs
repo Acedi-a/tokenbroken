@@ -11,7 +11,11 @@ pub(super) fn breakdown_column(index: i32) -> Option<BreakdownColumn> {
 }
 
 pub(super) fn table_widths(table: &mut Table) {
-    let widths = [101, 124, 107, 94];
+    let widths = if table.w() < 700 {
+        [83, 104, 94, 80]
+    } else {
+        [101, 124, 107, 94]
+    };
     let name_width = table.w().max(500) - 22 - widths.iter().sum::<i32>();
     for (column, width) in std::iter::once(name_width).chain(widths).enumerate() {
         table.set_col_width(column as i32, width);

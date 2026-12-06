@@ -8,6 +8,7 @@ Tokenbroken es un visor de escritorio para consultar **cuántos tokens consumen 
 - **Sesiones de un tramo de la gráfica**: pulsa la gráfica para abrirlas sin perder los filtros activos.
 - **Detalle de tarifas**: pulsa una celda de «Coste» para ver los importes de entrada, salida y caché cuando estén disponibles. «Sin tarifa» permite aislar los registros sin coste conocido.
 - **Exportación a CSV** del desglose actual con sus filtros y orden.
+- **Dos vistas**: pulsa «Vista: horizontal» para poner las métricas y la gráfica a la izquierda (40 % del ancho) y el desglose a la derecha (60 %). Vuelve a pulsar el botón para colocar el desglose debajo. La vista se recuerda al cerrar.
 
 ## Instalación en Linux
 
@@ -72,6 +73,6 @@ python3 scripts/build_rates.py model_prices_and_context_window.json assets/rates
 
 ## Créditos
 
-La lectura de formatos de Codex, OpenCode y Antigravity toma como referencia [T3 Code](https://github.com/pingdotgg/t3code/tree/bf6c5dfd556b7ff9556eb730f1d686d7de12646b). Los iconos de Codex, Pi, OpenCode y Antigravity proceden de sus recursos de contexto; su licencia está en [assets/T3-LICENSE](assets/T3-LICENSE). Los iconos de Command Code y Hermes proceden de sus aplicaciones.
+La lectura de formatos de Codex, OpenCode y Antigravity toma como referencia [T3 Code](https://github.com/pingdotgg/t3code/tree/bf6c5dfd556b7ff9556eb730f1d686d7de12646b). Los iconos de Codex, Pi, OpenCode y Antigravity proceden de sus recursos de contexto; su licencia está en [assets/T3-LICENSE](assets/T3-LICENSE). Los iconos de Command Code y Hermes proceden de sus aplicaciones. El de Oh My Pi es el [favicon de su sitio oficial](https://omp.sh/favicon-180x180.png).
 
 Los logotipos de proveedores proceden de [Lobe Icons](https://github.com/lobehub/lobe-icons) (`@lobehub/icons-static-svg` 1.106.0); el aviso está en [assets/providers/LOBE-LICENSE](assets/providers/LOBE-LICENSE).

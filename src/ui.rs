@@ -33,7 +33,7 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::thread;
-use storage::View;
+use storage::{Layout, View};
 
 const BG: u32 = 0x11171b;
 const BAR: u32 = 0x182126;
@@ -56,6 +56,7 @@ enum Message {
     Model,
     Period,
     Metric(Metric),
+    ToggleLayout,
     Breakdown(bool),
     Sort(BreakdownColumn),
     Unpriced,
@@ -87,6 +88,22 @@ impl State {
         if let Some(sort) = self.view.sort {
             self.report.sort_breakdown(sort, self.view.filters.metric);
         }
+    }
+
+    fn pricing_dialog(&self, index: usize) -> Option<Window> {
+        let row = self.report.row_labels.get(index)?;
+        let groups =
+            self.report
+                .rate_details(row, &self.records, &self.view.filters, &self.pricing);
+        Some(details::pricing(&row.name, row.totals, &groups))
+    }
+
+    fn sessions_dialog(&self, index: usize) -> Option<Window> {
+        let title = self.report.bucket_title(index)?;
+        let rows =
+            self.report
+                .bucket_sessions(index, &self.records, &self.view.filters, &self.pricing);
+        Some(details::sessions(&title, rows, self.view.filters.metric))
     }
 
     fn active_sort(&self) -> Option<BreakdownSort> {
@@ -127,6 +144,7 @@ pub fn run() -> anyhow::Result<()> {
     let config_path = storage::config_path();
     let view = View::load(config_path.as_deref());
     let initial = view.filters.clone();
+    let initial_layout = view.layout;
     let state = Rc::new(RefCell::new(State {
         view,
         pricing: Pricing::bundled(),
@@ -157,68 +175,22 @@ pub fn run() -> anyhow::Result<()> {
     });
     root.fixed(&header, 58);
 
-    let mut toolbar = Flex::default().column();
-    toolbar.set_margins(14, 8, 14, 8);
-    toolbar.set_pad(8);
-    let mut filter_bar = Flex::default().row();
-    filter_bar.set_pad(8);
-    let mut project = choice("Filtrar por el proyecto guardado en el historial");
-    project.add_choice(ALL_PROJECTS);
-    project.set_value(0);
-    project.emit(sender, Message::Project);
-    filter_bar.fixed(&project, 230);
-    let mut agent = choice("Filtrar por agente");
-    add_agent_choices(&mut agent, &icons.borrow());
-    agent.set_value(0);
-    agent.emit(sender, Message::Agent);
-    filter_bar.fixed(&agent, 142);
-    let mut provider = choice("Elige el proveedor para limitar la lista de modelos");
-    let provider_menu = Rc::new(RefCell::new(ProviderMenu::new()));
-    provider.draw({
-        let menu = provider_menu.clone();
-        move |choice| {
-            if let Ok(mut menu) = menu.try_borrow_mut() {
-                menu.draw(choice);
-            }
-        }
-    });
-    provider.add_choice(ALL_PROVIDERS);
-    provider.set_value(0);
-    provider.emit(sender, Message::Provider);
-    filter_bar.fixed(&provider, 171);
-    let mut model = choice("Filtrar por modelo");
-    model.add_choice("Todos los modelos");
-    model.set_value(0);
-    model.emit(sender, Message::Model);
-    filter_bar.end();
+    let components::Toolbar {
+        mut project,
+        mut agent,
+        mut provider,
+        provider_menu,
+        mut model,
+        mut period,
+        mut tokens,
+        mut cost,
+        mut layout_button,
+        mut refresh,
+    } = components::build_toolbar(&mut root, sender, &icons, &initial, initial_layout);
 
-    let mut controls = Flex::default().row();
-    controls.set_pad(8);
-    let mut period = choice("Periodo del historial");
-    period.add_choice("Últimas 24 h|7 días|30 días|90 días|Todo el historial|Rango personalizado…");
-    set_period(&mut period, initial.period);
-    period.emit(sender, Message::Period);
-    controls.fixed(&period, 162);
-    Frame::default();
-    let metric_switch = segmented_control();
-    let mut tokens = button("Tokens");
-    tokens.emit(sender, Message::Metric(Metric::Tokens));
-    let mut cost = button("Coste");
-    cost.emit(sender, Message::Metric(Metric::Cost));
-    metric_switch.end();
-    controls.fixed(&metric_switch, 148);
-    let mut refresh = button("Actualizar");
-    refresh.set_tooltip("Volver a leer los historiales locales (Ctrl+R)");
-    refresh.set_shortcut(fltk::enums::Shortcut::Ctrl | 'r');
-    refresh.emit(sender, Message::Refresh);
-    controls.fixed(&refresh, 98);
-    controls.end();
-    toolbar.end();
-    root.fixed(&toolbar, TOOLBAR_HEIGHT);
-
+    let mut body = Flex::default().column();
     let mut dashboard = components::dashboard(&state, &icons, &hover, sender);
-    root.fixed(&dashboard, 424);
-
+    let mut breakdown = Flex::default().column();
     let mut table_bar = Flex::default().row();
     table_bar.set_margin(12);
     table_bar.set_pad(7);
@@ -243,9 +215,10 @@ pub fn run() -> anyhow::Result<()> {
     breakdown_switch.end();
     table_bar.fixed(&breakdown_switch, 163);
     table_bar.end();
-    root.fixed(&table_bar, 56);
-
+    breakdown.fixed(&table_bar, 56);
     let mut table = components::breakdown_table(&state, &icons, sender);
+    breakdown.end();
+    body.end();
 
     let mut status = Frame::default();
     status.set_align(Align::Left | Align::Inside);
@@ -258,15 +231,16 @@ pub fn run() -> anyhow::Result<()> {
     window.end();
     window.resizable(&root);
     window.size_range(960, 692, 0, 0);
+    root.recalc();
+    components::arrange_body(&mut body, &dashboard, initial_layout);
     window.resize_callback({
-        let mut root = root.clone();
+        let mut body = body.clone();
         let dashboard = dashboard.clone();
-        move |_, _, _, _, height| {
-            let size = (height - (336 + TOOLBAR_HEIGHT - 60)).clamp(360, 424);
-            if dashboard.h() != size {
-                root.fixed(&dashboard, size);
-                root.recalc();
-            }
+        let mut table = table.clone();
+        let state = state.clone();
+        move |_, _, _, _, _| {
+            components::arrange_body(&mut body, &dashboard, state.borrow().view.layout);
+            table_widths(&mut table);
         }
     });
     window.show();
@@ -324,6 +298,7 @@ pub fn run() -> anyhow::Result<()> {
             let mut live = state.borrow_mut();
             let previous = live.view.clone();
             let sorting = matches!(message, Message::Sort(_));
+            let layout_changed = matches!(message, Message::ToggleLayout);
             match message {
                 Message::Refresh if !live.loading => {
                     live.loading = true;
@@ -373,6 +348,12 @@ pub fn run() -> anyhow::Result<()> {
                     select_button(&mut tokens, metric == Metric::Tokens);
                     select_button(&mut cost, metric == Metric::Cost);
                 }
+                Message::ToggleLayout => {
+                    live.view.layout = match live.view.layout {
+                        Layout::Stacked => Layout::Columns,
+                        Layout::Columns => Layout::Stacked,
+                    };
+                }
                 Message::Breakdown(daily) => {
                     live.view.filters.by_day = daily;
                     select_button(&mut by_model, !daily);
@@ -383,31 +364,17 @@ pub fn run() -> anyhow::Result<()> {
                     select_button(&mut unpriced, live.view.filters.unpriced_only);
                 }
                 Message::RateDetails(index) => {
-                    let Some(row) = live.report.row_labels.get(index) else {
+                    let Some(dialog) = live.pricing_dialog(index) else {
                         continue;
                     };
-                    let groups = live.report.rate_details(
-                        row,
-                        &live.records,
-                        &live.view.filters,
-                        &live.pricing,
-                    );
-                    let dialog = details::pricing(&row.name, row.totals, &groups);
                     drop(live);
                     details::show(dialog);
                     continue;
                 }
                 Message::Sessions(index) => {
-                    let Some(title) = live.report.bucket_title(index) else {
+                    let Some(dialog) = live.sessions_dialog(index) else {
                         continue;
                     };
-                    let rows = live.report.bucket_sessions(
-                        index,
-                        &live.records,
-                        &live.view.filters,
-                        &live.pricing,
-                    );
-                    let dialog = details::sessions(&title, rows, live.view.filters.metric);
                     drop(live);
                     details::show(dialog);
                     continue;
@@ -433,6 +400,16 @@ pub fn run() -> anyhow::Result<()> {
                 } else {
                     false
                 };
+            }
+            if layout_changed {
+                let layout = live.view.layout;
+                drop(live);
+                hover.set(None);
+                components::label_layout(&mut layout_button, layout);
+                components::arrange_body(&mut body, &dashboard, layout);
+                table_widths(&mut table);
+                repaint(&state.borrow(), &mut dashboard, &mut table, &mut status);
+                continue;
             }
             if sorting {
                 if table.rows() > 0 {

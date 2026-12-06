@@ -127,7 +127,7 @@ fn nice_ceiling(peak: f64) -> f64 {
     (peak / step).ceil() * step
 }
 
-pub(super) fn mix(bounds: Rect, tokens: crate::usage::Tokens) {
+pub(super) fn mix(bounds: Rect, tokens: crate::usage::Tokens, legend: bool) {
     let segments = [
         ("Entrada", tokens.input, 0xa2b4b7),
         ("Lectura de caché", tokens.read, ACCENT),
@@ -149,6 +149,9 @@ pub(super) fn mix(bounds: Rect, tokens: crate::usage::Tokens) {
             fill(Rect::new(bounds.x + prior, bounds.y, next - prior, 6), tint);
         }
         prior = next;
+    }
+    if !legend {
+        return;
     }
     let mut x = bounds.x;
     for (label, n, tint) in segments {
