@@ -19,10 +19,10 @@ use fltk::{
 
 #[derive(Clone, Copy)]
 pub struct Rect {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) w: i32,
+    pub(super) h: i32,
 }
 
 impl Rect {

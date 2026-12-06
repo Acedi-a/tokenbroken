@@ -57,10 +57,48 @@ pub struct Report {
     pub buckets: Vec<Bucket>,
     pub row_labels: Vec<Row>,
     pub grouping: &'static str,
+    pub(super) model_rows: Vec<Row>,
     pub(super) range: Option<ReportRange>,
 }
 
+pub struct ModelGroup {
+    pub name: String,
+    pub totals: Totals,
+    pub models: Vec<(String, Totals)>,
+}
+
 impl Report {
+    pub fn model_groups(&self, by_agent: bool) -> Vec<ModelGroup> {
+        let rows = if self.model_rows.is_empty() {
+            &self.row_labels
+        } else {
+            &self.model_rows
+        };
+        let mut groups = BTreeMap::<&str, (Totals, BTreeMap<&str, Totals>)>::new();
+        for row in rows {
+            let key = if by_agent {
+                row.agent.map(Agent::label)
+            } else {
+                row.provider.as_deref()
+            };
+            let Some(key) = key else { continue };
+            let (total, models) = groups.entry(key).or_default();
+            total.add(row.totals);
+            models.entry(&row.name).or_default().add(row.totals);
+        }
+        groups
+            .into_iter()
+            .map(|(key, (totals, models))| ModelGroup {
+                name: if by_agent { key } else { provider_label(key) }.into(),
+                totals,
+                models: models
+                    .into_iter()
+                    .map(|(name, totals)| (name.into(), totals))
+                    .collect(),
+            })
+            .collect()
+    }
+
     pub fn proportion(&self, totals: Totals, metric: Metric) -> f64 {
         let denominator = metric.value(self.total);
         if denominator > 0.0 {
@@ -449,12 +487,11 @@ pub fn summarize(
         agent_sessions.insert(record.session_id());
         if filters.by_day {
             dates.entry(date).or_default().add(totals);
-        } else {
-            models
-                .entry((record.agent, provider, &record.model))
-                .or_insert_with(Totals::default)
-                .add(totals);
         }
+        models
+            .entry((record.agent, provider, &record.model))
+            .or_insert_with(Totals::default)
+            .add(totals);
     }
     let metric = filters.metric;
     report.sessions = sessions.len();
@@ -469,7 +506,18 @@ pub fn summarize(
     report
         .agents
         .sort_by(|a, b| metric.value(b.totals).total_cmp(&metric.value(a.totals)));
+    let model_rows: Vec<_> = models
+        .into_iter()
+        .map(|((agent, provider, model), totals)| Row {
+            name: model.into(),
+            agent: Some(agent),
+            provider: Some(provider.into_owned()),
+            date: None,
+            totals,
+        })
+        .collect();
     report.row_labels = if filters.by_day {
+        report.model_rows = model_rows;
         dates
             .into_iter()
             .rev()
@@ -482,16 +530,7 @@ pub fn summarize(
             })
             .collect()
     } else {
-        models
-            .into_iter()
-            .map(|((agent, provider, model), totals)| Row {
-                name: model.into(),
-                agent: Some(agent),
-                provider: Some(provider.into_owned()),
-                date: None,
-                totals,
-            })
-            .collect()
+        model_rows
     };
     if !filters.by_day {
         report.sort_breakdown(BreakdownSort::for_metric(metric), metric);

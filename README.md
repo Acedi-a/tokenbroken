@@ -8,7 +8,8 @@ Tokenbroken es un visor de escritorio para consultar **cuántos tokens consumen 
 - **Sesiones de un tramo de la gráfica**: pulsa la gráfica para abrirlas sin perder los filtros activos.
 - **Detalle de tarifas**: pulsa una celda de «Coste» para ver los importes de entrada, salida y caché cuando estén disponibles. «Sin tarifa» permite aislar los registros sin coste conocido.
 - **Exportación a CSV** del desglose actual con sus filtros y orden.
-- **Dos vistas**: pulsa «Vista: horizontal» para poner las métricas y la gráfica a la izquierda (40 % del ancho) y el desglose a la derecha (60 %). Vuelve a pulsar el botón para colocar el desglose debajo. La vista se recuerda al cerrar.
+- **Panel con dos disposiciones**: pulsa «Vista: horizontal» para poner las métricas y la gráfica a la izquierda (40 % del ancho) y el desglose a la derecha (60 %). Vuelve a pulsar el botón para colocar el desglose debajo. La disposición del panel se recuerda al cerrar.
+- **Mapa de modelos**: pulsa «Mapa» para ver los modelos como nodos conectados a su proveedor o agente. Su tamaño refleja los tokens o el coste conocido, según la métrica seleccionada. El mapa respeta los filtros del panel; pasa el cursor sobre un nodo para ver los valores y su porcentaje. Arrastra para moverte, usa la rueda para acercarte o alejarte y haz clic derecho para restablecer la vista.
 
 ## Instalación en Linux
 

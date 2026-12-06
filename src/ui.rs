@@ -3,6 +3,7 @@ mod controls;
 mod details;
 mod drawing;
 mod filters;
+mod graph;
 mod icon_menu;
 mod storage;
 
@@ -57,6 +58,8 @@ enum Message {
     Period,
     Metric(Metric),
     ToggleLayout,
+    ToggleMap,
+    MapGroup,
     Breakdown(bool),
     Sort(BreakdownColumn),
     Unpriced,
@@ -185,9 +188,12 @@ pub fn run() -> anyhow::Result<()> {
         mut tokens,
         mut cost,
         mut layout_button,
+        mut map_button,
+        mut map_group,
         mut refresh,
     } = components::build_toolbar(&mut root, sender, &icons, &initial, initial_layout);
 
+    let pages = Flex::default().column();
     let mut body = Flex::default().column();
     let mut dashboard = components::dashboard(&state, &icons, &hover, sender);
     let mut breakdown = Flex::default().column();
@@ -219,6 +225,10 @@ pub fn run() -> anyhow::Result<()> {
     let mut table = components::breakdown_table(&state, &icons, sender);
     breakdown.end();
     body.end();
+    let by_agent = Rc::new(Cell::new(false));
+    let mut map = graph::widget(&state, &by_agent);
+    map.hide();
+    pages.end();
 
     let mut status = Frame::default();
     status.set_align(Align::Left | Align::Inside);
@@ -287,8 +297,38 @@ pub fn run() -> anyhow::Result<()> {
             drop(live);
             repaint(&state.borrow(), &mut dashboard, &mut table, &mut status);
             refresh.activate();
+            map.redraw();
         }
         if let Some(message) = receiver.recv() {
+            match message {
+                Message::ToggleMap => {
+                    if map.visible() {
+                        map.hide();
+                        map_group.hide();
+                        body.show();
+                        layout_button.activate();
+                        map_button.set_label("Mapa");
+                    } else {
+                        body.hide();
+                        map.show();
+                        map_group.show();
+                        layout_button.deactivate();
+                        map_button.set_label("Panel");
+                    }
+                    root.recalc();
+                    pages.recalc();
+                    components::arrange_body(&mut body, &dashboard, state.borrow().view.layout);
+                    table_widths(&mut table);
+                    window.redraw();
+                    continue;
+                }
+                Message::MapGroup => {
+                    by_agent.set(map_group.value() == 1);
+                    map.redraw();
+                    continue;
+                }
+                _ => {}
+            }
             let custom = if matches!(message, Message::Period) && period.value() == 5 {
                 let previous = state.borrow().view.filters.period;
                 custom_dates(previous)
@@ -305,7 +345,7 @@ pub fn run() -> anyhow::Result<()> {
                     refresh.deactivate();
                     scan_async(result_sender.clone());
                 }
-                Message::Refresh => {}
+                Message::Refresh | Message::ToggleMap | Message::MapGroup => {}
                 Message::Project => {
                     live.view.filters.project =
                         selected_option(&project, &project_options).unwrap_or_default();
@@ -420,6 +460,7 @@ pub fn run() -> anyhow::Result<()> {
             }
             drop(live);
             repaint(&state.borrow(), &mut dashboard, &mut table, &mut status);
+            map.redraw();
         }
     }
     Ok(())

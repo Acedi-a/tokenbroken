@@ -135,6 +135,52 @@ fn provider_and_model_filters_use_the_same_records_as_the_breakdown() {
 }
 
 #[test]
+fn graph_groups_shared_models_by_provider_or_agent_even_in_daily_breakdown() {
+    let now = Local::now();
+    let record = |agent, model: &str, input| {
+        Record::new(
+            agent,
+            now.timestamp_millis(),
+            model,
+            model,
+            model.into(),
+            Tokens {
+                input,
+                ..Tokens::default()
+            },
+        )
+    };
+    let records = [
+        record(Agent::Codex, "gpt-6.1-sol", 15),
+        record(Agent::Pi, "gpt-6.1-sol", 20),
+        record(Agent::Pi, "gemini-3.8-flash", 40),
+    ];
+    let filters = Filters {
+        by_day: true,
+        provider: Some("openai".into()),
+        ..Filters::default()
+    };
+    let report = summarize(&records, &filters, &Pricing::bundled(), now);
+    assert_eq!(report.row_labels.len(), 1);
+    assert!(report.row_labels[0].date.is_some());
+    let providers = report.model_groups(false);
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0].name, provider_label("openai"));
+    assert_eq!(providers[0].totals.tokens.total(), 35);
+    assert_eq!(providers[0].models.len(), 1);
+    assert_eq!(providers[0].models[0].1.tokens.total(), 35);
+    let agents = report.model_groups(true);
+    assert_eq!(agents.len(), 2);
+    assert_eq!(
+        agents
+            .iter()
+            .map(|g| g.models[0].1.tokens.total())
+            .collect::<Vec<_>>(),
+        [15, 20]
+    );
+}
+
+#[test]
 fn project_selection_scopes_the_chart_details_and_model_menu() {
     let now = Local::now();
     let make = |agent, model: &str, path, input| {

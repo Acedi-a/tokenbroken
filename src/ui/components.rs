@@ -11,6 +11,8 @@ pub(super) struct Toolbar {
     pub(super) tokens: Button,
     pub(super) cost: Button,
     pub(super) layout_button: Button,
+    pub(super) map_button: Button,
+    pub(super) map_group: Choice,
     pub(super) refresh: Button,
 }
 
@@ -75,6 +77,16 @@ pub(super) fn build_toolbar(
     components::label_layout(&mut layout_button, initial_layout);
     layout_button.emit(sender, Message::ToggleLayout);
     controls.fixed(&layout_button, 126);
+    let mut map_button = button("Mapa");
+    map_button.set_tooltip("Abrir el mapa de modelos");
+    map_button.emit(sender, Message::ToggleMap);
+    controls.fixed(&map_button, 84);
+    let mut map_group = choice("Agrupar los modelos en el mapa");
+    map_group.add_choice("Por proveedor|Por agente");
+    map_group.set_value(0);
+    map_group.emit(sender, Message::MapGroup);
+    controls.fixed(&map_group, 136);
+    map_group.hide();
     let mut refresh = button("Actualizar");
     refresh.set_tooltip("Volver a leer los historiales locales (Ctrl+R)");
     refresh.set_shortcut(fltk::enums::Shortcut::Ctrl | 'r');
@@ -94,6 +106,8 @@ pub(super) fn build_toolbar(
         tokens,
         cost,
         layout_button,
+        map_button,
+        map_group,
         refresh,
     }
 }
