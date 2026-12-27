@@ -1,0 +1,23 @@
+namespace tokenbroken.gui
+
+test "agrupa los dígitos de los contadores" {
+    assert grouped(0) == "0"
+    assert grouped(999) == "999"
+    assert grouped(1000) == "1.000"
+    assert grouped(3686301356) == "3.686.301.356"
+}
+
+test "cambiar la métrica ordena las barras sin alterar los totales" {
+    let state = State { report: tokenbroken.Report {
+        tokens: 65, sessions: 9, rows: [
+            tokenbroken.AgentRow { agent: "Pi", tokens: 25, sessions: 7 },
+            tokenbroken.AgentRow { agent: "Codex", tokens: 40, sessions: 2 },
+        ]
+    } }
+    rank(mut state)
+    assert state.report.rows[0].agent == "Codex"
+    state.metric = .Sessions
+    rank(mut state)
+    assert state.report.rows[0].agent == "Pi"
+    assert state.report.tokens == 65 && state.report.sessions == 9
+}

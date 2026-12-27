@@ -73,7 +73,19 @@ priv fn session_label(n: u64) -> str {
     if n == 1 { "1 sesión" } else { "$n sesiones" }
 }
 
-priv fn summarize(data: str) -> str fails { std.json.Bad } {
+pub struct AgentRow {
+    pub agent: str,
+    pub tokens: u64,
+    pub sessions: u64,
+}
+
+pub struct Report {
+    pub tokens: u64,
+    pub sessions: u64,
+    pub rows: Vec<AgentRow>,
+}
+
+priv fn aggregate(data: str) -> Report fails { std.json.Bad } {
     let index = Index {}
     for line in data.lines() {
         if line.is_empty() { continue }
@@ -87,7 +99,7 @@ priv fn summarize(data: str) -> str fails { std.json.Bad } {
     agents.sort()
     let total: u64 = 0
     let count: u64 = 0
-    let detail = ""
+    let rows: Vec<AgentRow> = []
     for agent in agents {
         let sessions = Set.new<str>()
         let sum: u64 = 0
@@ -100,9 +112,39 @@ priv fn summarize(data: str) -> str fails { std.json.Bad } {
         }
         total += sum
         count += sessions.len()
-        detail.push("$agent · $sum tokens · ${session_label(sessions.len())}\n")
+        rows.push(AgentRow { agent: agent.clone(), tokens: sum, sessions: sessions.len() })
     }
-    "$total tokens · ${session_label(count)}\n$detail"
+    Report { tokens: total, sessions: count, rows }
+}
+
+priv fn render(report: Report) -> str {
+    let detail = "${report.tokens} tokens · ${session_label(report.sessions)}\n"
+    for row in report.rows {
+        detail.push("${row.agent} · ${row.tokens} tokens · ${session_label(row.sessions)}\n")
+    }
+    detail
+}
+
+pub fn load_report(custom: Option<str>) -> Option<Report> needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? "$home/.cache"
+    let path = custom ?? "$cache/tokenbroken/history-v1.sqlite"
+    if path.is_empty() || path.starts_with("-") {
+        std.sys.Stdio.eprintln("Ruta de índice no válida.")
+        return .None
+    }
+    let cmd = std.sys.command("sqlite3")
+    cmd.args = ["-batch", "-init", "/dev/null", "-readonly", path.clone(), "SELECT CAST(usage AS TEXT) FROM files ORDER BY path"]
+    let output: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    let .Some(result) = output else {
+        std.sys.Stdio.eprintln("No se pudo leer $path. Comprueba sqlite3 y genera el índice con Tokenbroken Rust.")
+        return .None
+    }
+    let .Ok(report) = try aggregate(result.stdout) else {
+        std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
+        return .None
+    }
+    .Some(move report)
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
@@ -112,25 +154,8 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             std.sys.Stdio.eprintln("Uso: tokenbroken --summary [ruta al índice SQLite]")
             return 2
         }
-        let home = std.sys.Env.var("HOME") ?? "."
-        let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? "$home/.cache"
-        let path = if args.len() == 2 { args[1].clone() } else { "$cache/tokenbroken/history-v1.sqlite" }
-        if path.is_empty() || path.starts_with("-") {
-            std.sys.Stdio.eprintln("Ruta de índice no válida.")
-            return 2
-        }
-        let cmd = std.sys.command("sqlite3")
-        cmd.args = ["-batch", "-init", "/dev/null", "-readonly", path.clone(), "SELECT CAST(usage AS TEXT) FROM files ORDER BY path"]
-        let output: Option<std.sys.Output> = try std.sys.Process.run(cmd)
-        let .Some(result) = output else {
-            std.sys.Stdio.eprintln("No se pudo leer $path. Comprueba sqlite3 y genera el índice con Tokenbroken Rust.")
-            return 1
-        }
-        let .Ok(report) = try summarize(result.stdout) else {
-            std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
-            return 1
-        }
-        std.sys.Stdio.write_out(report)?
+        let .Some(report) = load_report(args.get_cloned(1)) else { return 1 }
+        std.sys.Stdio.write_out(render(report))?
         0
     }
 }

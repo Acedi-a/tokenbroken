@@ -1,9 +1,25 @@
 # Tokenbroken en Blood
 
-Prototipo de consola probado con Blood 0.0.25 y el ejecutable `sqlite3` en Linux.
+Prototipo de escritorio y consola probado con Blood 0.0.25 y el ejecutable `sqlite3` en Linux.
 Lee en modo de solo lectura el último índice de Tokenbroken Rust. Calcula los tokens y sesiones por agente, unifica registros por identificadores y alias y conserva el máximo de cada categoría de tokens al combinar duplicados.
 
-Desde la raíz del repositorio, actualiza el índice con Rust si hace falta y ejecuta el prototipo.
+## Panel gráfico en Linux x86-64
+
+Desde la raíz del repositorio, con el índice ya generado, ejecuta lo siguiente.
+
+```sh
+cd blood
+./build-ui.sh
+./.blood/panel
+```
+
+Selecciona **Tokens** o **Sesiones** para ordenar los agentes por esa métrica. La barra más larga corresponde al agente con mayor consumo o más sesiones. Los porcentajes se calculan sobre el total. El panel lee el índice al arrancar. Para abrir una copia concreta usa `./.blood/panel /ruta/history-v1.sqlite`.
+
+La compilación requiere Blood 0.0.25, Clang 19+, Bash, Bubblewrap, curl, unzip, sha256sum y las bibliotecas de desarrollo de Wayland, XCB, xkbcommon, FreeType, HarfBuzz y Fontconfig. El panel requiere Vulkan. El script descarga wgpu-native 29.0.1.1 de GitHub en la primera compilación, comprueba el SHA-256 y lo descomprime en `.blood/wgpu`. Bubblewrap presenta los encabezados en `/usr/local/include` solo durante la compilación. Si mueves el proyecto, vuelve a compilar para actualizar la ruta de la biblioteca compartida.
+
+## Consola
+
+Desde la raíz del repositorio, actualiza el índice con Rust si hace falta y ejecuta el resumen.
 
 ```sh
 cargo run --locked --release -- --summary
@@ -21,4 +37,4 @@ blood build -o tokenbroken
 ./tokenbroken --summary
 ```
 
-La consulta produce una línea JSON por archivo del índice v1. El proceso captura toda la salida de SQLite en memoria. La medición del binario incluye el proceso sqlite3, la decodificación, la eliminación de duplicados y el resumen. Todavía faltan la lectura directa de historiales, la actualización del índice, las tarifas y la interfaz gráfica.
+La consulta produce una línea JSON por archivo del índice v1. El proceso captura toda la salida de SQLite en memoria. La medición del binario incluye el proceso sqlite3, la decodificación, la eliminación de duplicados y el resumen. Todavía faltan la lectura directa de historiales, la actualización del índice, las tarifas y los filtros.

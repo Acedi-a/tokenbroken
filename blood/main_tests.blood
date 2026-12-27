@@ -1,5 +1,6 @@
 namespace tokenbroken
 
+priv fn summarize(data: str) -> str fails { std.json.Bad } { render(aggregate(data)?) }
 test "suma las cuatro categorías de tokens" {
     let row = r#"[{"agent":"Pi","session":"s","id":"x","tokens":{"input":1,"read":2,"write":3,"output":4},"model":"demo"}]"#
     assert summarize(row)? == "10 tokens · 1 sesión\nPi · 10 tokens · 1 sesión\n"
