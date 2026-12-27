@@ -1,0 +1,106 @@
+namespace tokenbroken
+
+priv struct Sources {
+    paths: Map<str, str> = Map.new(),
+    incomplete: bool = false,
+}
+
+priv fn env_dir(key: str, fallback: str, home: str) -> str needs { std.sys.Env } {
+    let path = (std.sys.Env.var(key) ?? "").trim()
+    if path.is_empty() { return fallback.clone() }
+    if path.starts_with("~/") { return "$home/${path[2..path.len()]}" }
+    path
+}
+
+priv fn children(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let dirs: Vec<str> = []
+    let items = std.sys.Fs.list(root) ?? []
+    for item in items {
+        if item.kind == .Dir { dirs.push("$root/${item.name}") }
+    }
+    dirs
+}
+
+priv fn accepts(agent: str, name: str) -> bool {
+    match agent {
+        "Antigravity" => name.ends_with(".db") && name != "conversation_summaries.db"
+        "OpenCode" => name.starts_with("opencode") && name.ends_with(".db")
+        "OpenCodeJson" => name.ends_with(".json")
+        "Hermes" => name == "state.db"
+        "Codex" => name.ends_with(".jsonl") || name.ends_with(".jsonl.zst")
+        "CommandCode" => name.ends_with(".jsonl") && !name.ends_with(".prompts.jsonl") && !name.ends_with(".checkpoints.jsonl")
+        _ => name.ends_with(".jsonl")
+    }
+}
+
+priv fn walk(mut sources: Sources, root: str, agent: str) needs { std.sys.Fs } {
+    let pending: Vec<str> = [root.clone()]
+    while !pending.is_empty() {
+        let dir = pending.pop() ?? ""
+        let items: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+        let .Some(entries) = items else {
+            if std.sys.Fs.exists(dir) ?? false { sources.incomplete = true }
+            continue
+        }
+        for entry in entries {
+            let path = "$dir/${entry.name}"
+            if entry.kind == .Dir {
+                if agent != "OpenCode" && agent != "Hermes" { pending.push(move path) }
+            } else if (entry.kind == .File || entry.kind == .Symlink) && accepts(agent, entry.name) {
+                sources.paths.insert(move path, agent.clone())
+            }
+        }
+    }
+}
+
+priv fn discover(home: str) -> Sources needs { std.sys.Env, std.sys.Fs } {
+    let sources = Sources {}
+    let codex = env_dir("CODEX_HOME", "$home/.codex", home)
+    walk(mut sources, "$codex/sessions", "Codex")
+    walk(mut sources, "$codex/archived_sessions", "Codex")
+    let omp = "$home/.omp"
+    let extra = env_dir("TOKENBROKEN_OMP_SESSION_DIR", "", home)
+    let pi_dir = env_dir("PI_CODING_AGENT_DIR", "$home/.pi/agent", home)
+    let pi = env_dir("PI_CODING_AGENT_SESSION_DIR", "$pi_dir/sessions", home)
+    if pi.starts_with("$omp/") || (!extra.is_empty() && (pi == extra || pi.starts_with("$extra/"))) {
+        walk(mut sources, "$home/.pi/agent/sessions", "Pi")
+        walk(mut sources, pi, "Omp")
+    } else { walk(mut sources, pi, "Pi") }
+    walk(mut sources, "$omp/agent/sessions", "Omp")
+    if !extra.is_empty() { walk(mut sources, extra, "Omp") }
+    for profile in children("$omp/profiles") { walk(mut sources, "$profile/agent/sessions", "Omp") }
+    for dir in ["projects", "sessions"] { walk(mut sources, "$home/.commandcode/$dir", "CommandCode") }
+    let data = env_dir("XDG_DATA_HOME", "$home/.local/share", home)
+    for path in env_dir("OPENCODE_DATA_DIR", "$data/opencode", home).split(",") {
+        let root = path.trim()
+        if root.is_empty() { continue }
+        walk(mut sources, root, "OpenCode")
+        walk(mut sources, "$root/storage/message", "OpenCodeJson")
+    }
+    let g = "$home/.gemini"
+    let defaults = "$g/antigravity,$g/antigravity-cli,$g/antigravity-ide,$g/antigravity-acp,$g/antigravity-backup,$home/.config/antigravity"
+    let roots = env_dir("ANTIGRAVITY_DATA_DIR", defaults, home).split(",")
+    let t3 = env_dir("T3CODE_HOME", "$home/.t3", home)
+    for base in [t3.clone(), "$t3/userdata", "$home/.config/t3code-v2"] {
+        for profile in children("$base/providers/antigravity") { roots.push("$profile/antigravity-acp") }
+    }
+    for path in roots {
+        let root = path.trim()
+        if root.is_empty() { continue }
+        let nested = "$root/conversations"
+        if std.sys.Fs.exists(nested) ?? false {
+            walk(mut sources, nested, "Antigravity")
+        } else { walk(mut sources, root, "Antigravity") }
+    }
+    let hermes = env_dir("HERMES_HOME", "$home/.hermes", home)
+    walk(mut sources, hermes, "Hermes")
+    for profile in children("$hermes/profiles") { walk(mut sources, profile, "Hermes") }
+    sources
+}
+
+priv fn fingerprint(path: str) -> str needs { std.sys.Fs } {
+    let stat: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let .Some(s) = stat else { return "" }
+    if s.len == 0 && path.ends_with("-wal") { return "" }
+    "${s.inode}:${s.len}:${s.modified.ns}"
+}

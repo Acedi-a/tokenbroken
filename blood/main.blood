@@ -1,11 +1,11 @@
 namespace tokenbroken
 
-@derive(std.Json, Copy)
-priv struct Tokens {
-    input: u64,
-    read: u64,
-    write: u64,
-    output: u64,
+@derive(std.Json, Copy, Eq)
+pub struct Tokens {
+    pub input: u64,
+    pub read: u64,
+    pub write: u64,
+    pub output: u64,
 }
 
 @derive(std.Json)
@@ -13,17 +13,22 @@ priv struct Record {
     agent: str,
     session: str,
     id: str,
+    timestamp: i64 = 0,
+    source_provider: Option<str> = .None,
     tokens: Tokens,
     model: str = "Desconocido",
     model_id: Option<u64> = .None,
     speed: str = "Standard",
     project: Option<str> = .None,
     reported: Option<f64> = .None,
+    reported_parts: Option<Vec<f64>> = .None,
     estimated: Option<f64> = .None,
     aliases: Vec<str> = [],
 }
 
 priv struct Entry {
+    timestamp: i64,
+    provider: str,
     agent: str,
     session: str,
     tokens: Tokens,
@@ -31,6 +36,7 @@ priv struct Entry {
     speed: str,
     project: str,
     reported: Option<f64>,
+    reported_parts: Option<Vec<f64>>,
     estimated: Option<f64>,
     parent: u64,
 }
@@ -45,8 +51,13 @@ priv fn merge(mut entry: Entry, other: Entry) {
         entry.model = other.model.clone()
     }
     if entry.project.is_empty() { entry.project = other.project.clone() }
-    if entry.reported.is_none() { entry.reported = other.reported }
+    if entry.reported.is_none() || (entry.reported == other.reported && entry.reported_parts.is_none()) {
+        entry.reported = other.reported
+        entry.reported_parts = other.reported_parts.clone()
+    }
     if entry.estimated.is_none() { entry.estimated = other.estimated }
+    entry.timestamp = std.num.min(entry.timestamp, other.timestamp)
+    if entry.provider.is_empty() { entry.provider = other.provider.clone() }
     let a = entry.tokens
     let b = other.tokens
     a.input = std.num.max(a.input, b.input)
@@ -81,9 +92,9 @@ priv fn insert(mut index: Index, record: Record) {
         keys.push(move key)
     }
     let session = if record.session.is_empty() { record.id.clone() } else { record.session.clone() }
-    let item = Entry { agent: record.agent.clone(), session, tokens: record.tokens, parent: slot,
+    let item = Entry { timestamp: record.timestamp, provider: record.source_provider.clone() ?? "", agent: record.agent.clone(), session, tokens: record.tokens, parent: slot,
         model: record.model.clone(), speed: record.speed.clone(), project: record.project.clone() ?? "",
-        reported: record.reported, estimated: record.estimated }
+        reported: record.reported, reported_parts: record.reported_parts.clone(), estimated: record.estimated }
     if slot == next {
         index.entries.push(move item)
     } else {
@@ -97,6 +108,8 @@ priv fn session_label(n: u64) -> str {
 }
 
 pub struct AgentRow {
+    pub parent: str = "",
+    pub counts: Tokens = Tokens { input: 0, output: 0, read: 0, write: 0 },
     pub agent: str,
     pub tokens: u64,
     pub sessions: u64,
@@ -118,19 +131,17 @@ priv fn render(report: Report) -> str {
     detail
 }
 
-pub fn load_history(custom: Option<str>) -> Option<History> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+pub fn load_history(custom: Option<str>) -> Option<History> needs { Storage, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let home = std.sys.Env.var("HOME") ?? "."
     let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? "$home/.cache"
-    let path = custom ?? "$cache/tokenbroken/history-v1.sqlite"
-    if path.is_empty() || path.starts_with("-") {
-        std.sys.Stdio.eprintln("Ruta de índice no válida.")
+    let root = "$cache/tokenbroken-blood"
+    if custom.is_none() && !scan(home,root) {
+        std.sys.Stdio.eprintln("No se pudo actualizar el índice de Blood.")
         return .None
     }
-    let cmd = std.sys.command("sqlite3")
-    cmd.args = ["-batch", "-init", "/dev/null", "-readonly", path.clone(), "SELECT CAST(usage AS TEXT) FROM files ORDER BY path"]
-    let output: Option<std.sys.Output> = try std.sys.Process.run(cmd)
-    let .Some(result) = output else {
-        std.sys.Stdio.eprintln("No se pudo leer $path. Comprueba sqlite3 y genera el índice con Tokenbroken Rust.")
+    let path = custom ?? "$root/history-v1.sqlite"
+    let .Some(data_rows) = query(path,"SELECT CAST(usage AS TEXT) FROM files ORDER BY path") else {
+        std.sys.Stdio.eprintln("No se pudo leer el índice en $path.")
         return .None
     }
     let default_rates = if std.sys.Fs.exists("assets/rates.json") ?? false { "assets/rates.json" } else { "../assets/rates.json" }
@@ -145,21 +156,27 @@ pub fn load_history(custom: Option<str>) -> Option<History> needs { std.sys.Fs, 
         std.sys.Stdio.eprintln("Catálogo de tarifas incompatible.")
         return .None
     }
-    let .Ok(report) = try history(result.stdout, pricing) else {
+    let .Ok(report) = try history(data_rows, pricing) else {
         std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
         return .None
     }
-    .Some(move report)
+    let prepared = move report
+    prepare_dates(mut prepared)
+    .Some(move prepared)
 }
 
-pub fn load_report(custom: Option<str>) -> Option<Report> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+pub fn load_report(custom: Option<str>) -> Option<Report> needs { Storage, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let .Some(items) = load_history(custom) else { return .None }
     .Some(filter_report(items, Filters {}))
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host } {
+    provide { Storage, std.sys.Host } {
         let args = std.os.args()
+        if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+            std.sys.Stdio.write_out("Uso: tokenbroken-blood [--summary] [índice.sqlite]\n")?
+            return 0
+        }
         if args.len() > 2 || (args.len() > 0 && args[0] != "--summary") {
             std.sys.Stdio.eprintln("Uso: tokenbroken --summary [ruta al índice SQLite]")
             return 2

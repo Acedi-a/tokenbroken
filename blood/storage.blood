@@ -1,0 +1,30 @@
+namespace tokenbroken
+
+pub extern service Storage {
+    fn canonical(path: [u8], mut dest: [u8]) -> u64 = "tb_canonical"
+    fn begin(path: [u8]) -> u32 = "tb_begin"
+    fn finish(commit: u32) -> u32 = "tb_finish"
+    fn seen(path: [u8], stamp: [u8]) -> u32 = "tb_seen"
+    fn save(path: [u8], stamp: [u8], data: [u8]) -> u32 = "tb_save"
+    fn query(path: [u8], sql: [u8]) -> i64 = "tb_query"
+    fn take(mut data: [u8]) = "tb_take"
+    fn now() -> i64 = "tb_now"
+    fn since(ms: i64, days: u32) -> i64 = "tb_since"
+    fn local_hour(ms: i64) -> i64 = "tb_local_hour"
+}
+
+priv fn query(path: str, sql: str) -> Option<str> needs { Storage } {
+    let size = Storage.query(path, sql)
+    if size < 0 { return .None }
+    let buffer = Vec.filled<u8>(size.to_u64(), 0)
+    Storage.take(mut buffer)
+    let text: Option<str> = try std.text.from_utf8(buffer)
+    text
+}
+
+priv fn canonical(path: str) -> str needs { Storage } {
+    let buffer = Vec.filled<u8>(4096,0)
+    let n = Storage.canonical(path,mut buffer)
+    if n == 0 { return path.clone() }
+    std.text.from_utf8_slice(buffer.view_of()[0..n]) ?? path.clone()
+}

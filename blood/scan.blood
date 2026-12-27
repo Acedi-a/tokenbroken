@@ -1,0 +1,67 @@
+namespace tokenbroken
+
+priv fn parse_file(path: str, agent: str, modified: i64) -> Option<Vec<Record>> needs { Storage, std.sys.Fs, std.sys.Process } {
+    let stem = last_part(path)
+    for suffix in [".zst",".jsonl",".db"] {
+        if stem.ends_with(suffix) { stem = stem[0..stem.len()-suffix.len()].clone() }
+    }
+    if agent == "Antigravity" { return antigravity(path,stem,modified) }
+    if agent == "Hermes" { return hermes(path) }
+    if agent == "OpenCode" { return opencode(path) }
+    let data = ""
+    if path.ends_with(".zst") {
+        let cmd = std.sys.command("zstd")
+        cmd.args = ["-dcq","--",path.clone()]
+        let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        let .Some(out) = result else { return .None }
+        data = move out.stdout
+    } else {
+        let result: Option<str> = try std.sys.Fs.read_text(path)
+        let .Some(raw) = result else { return .None }
+        data = move raw
+    }
+    if agent == "OpenCodeJson" {
+        let records: Vec<Record> = []
+        open_message(std.json.Cursor.new(data),mut records)
+        return .Some(move records)
+    }
+    if agent == "Codex" { return .Some(codex(data,stem)) }
+    .Some(messages(data,agent,stem))
+}
+
+priv fn scan(home: str, root: str) -> bool needs { Storage, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let sources = discover(home)
+    if sources.incomplete {
+        std.sys.Stdio.eprintln("No se pudieron examinar todos los directorios. Se conserva el índice previo.")
+        return false
+    }
+    let created = try std.sys.Fs.make_dir_all(root)
+    if created.is_err() || Storage.begin("$root/history-v1.sqlite") != 1 { return false }
+    let parsed: u64 = 0
+    let reused: u64 = 0
+    let errors: u64 = 0
+    let known = Set.new<str>()
+    for source in sources.paths.keys_view() {
+        let path = canonical(source)
+        let stat: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+        let .Some(s) = stat else { errors += 1; continue }
+        if s.kind != .File || !known.insert("${s.dev}:${s.inode}") { continue }
+        let agent = sources.paths.lookup(source) ?? ""
+        let stamp = "$agent/2/${fingerprint(path)}/${fingerprint("$path-wal")}"
+        let cached = Storage.seen(path,stamp)
+        if cached == 2 { let _ = Storage.finish(0); return false }
+        if cached == 1 { reused += 1; continue }
+        let .Some(records) = parse_file(path,agent,s.modified.ns/1000000) else {
+            errors += 1
+            continue
+        }
+        if Storage.save(path,stamp,std.json.encode(records)) != 1 {
+            let _ = Storage.finish(0)
+            return false
+        }
+        parsed += 1
+    }
+    if Storage.finish(1) != 1 { return false }
+    std.sys.Stdio.eprintln("Archivos leídos: $parsed · reutilizados: $reused · con errores: $errors")
+    true
+}

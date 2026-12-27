@@ -1,5 +1,10 @@
 namespace tokenbroken
 
+priv fn cost_at(t: Tokens, speed: str, hermes: bool, rate: Rate) -> Option<f64> {
+    if catalog_cost(t,speed,hermes,rate) is .Some(c) { return .Some(c.dollars) }
+    .None
+}
+
 test "tarifa por encima del umbral y total de Hermes" {
     let c = catalog(r#"{"demo":{"base":[1,2,3,4],"context":[[9,{"base":[2,2,3,4]}]]}}"#)?
     let rate = c.models.get("demo")?
@@ -34,7 +39,7 @@ test "importes registrados, estimados y desconocidos al filtrar" {
         {"agent":"Pi","session":"s","model":"m","id":"c","tokens":{"input":1,"output":0,"read":0,"write":0},"estimated":0.5}
     ]"#
     let h = history(raw.replace("\n", ""), c)?
-    let all = filter_report(h, Filters { by_model: true })
+    let all = filter_report(h, Filters { group: "Modelo" })
     assert all.sessions == 1 && all.rows.len() == 2
     assert all.cost.dollars == 0.75 && all.cost.missing == 1
     assert price_label(all.cost) == "0,75 US$$ · Parcial"

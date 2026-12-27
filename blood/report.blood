@@ -1,11 +1,13 @@
 namespace tokenbroken
 
-@derive(Copy)
 pub struct Cost {
     pub dollars: f64 = 0.0,
     pub reported: u64 = 0,
     pub estimated: u64 = 0,
     pub missing: u64 = 0,
+    pub detailed: u64 = 0,
+    pub input: f64 = 0.0, pub output: f64 = 0.0,
+    pub read: f64 = 0.0, pub write: f64 = 0.0,
 }
 
 priv fn add(mut sum: Cost, cost: Cost) {
@@ -13,6 +15,11 @@ priv fn add(mut sum: Cost, cost: Cost) {
     sum.reported += cost.reported
     sum.estimated += cost.estimated
     sum.missing += cost.missing
+    sum.detailed += cost.detailed
+    sum.input += cost.input
+    sum.output += cost.output
+    sum.read += cost.read
+    sum.write += cost.write
 }
 
 pub fn price_label(cost: Cost) -> str {
@@ -23,18 +30,24 @@ pub fn price_label(cost: Cost) -> str {
 }
 
 priv fn price(item: Entry, rates: Catalog) -> Cost {
-    if item.reported is .Some(x) { return Cost { dollars: x, reported: 1 } }
+    if item.reported is .Some(x) {
+        if item.reported_parts is .Some(p) {
+            if p.len() == 4 { return Cost { dollars: x, reported: 1, detailed: 1, input: p[0], output: p[1], read: p[2], write: p[3] } }
+        }
+        return Cost { dollars: x, reported: 1 }
+    }
     if item.estimated is .Some(x) { return Cost { dollars: x, estimated: 1 } }
     let key = rate_key(rates, item.agent, item.model)
     if rates.models.get_view(key) is .Some(rate) {
-        if cost_at(item.tokens, item.speed, item.agent == "Hermes", rate) is .Some(x) {
-            return Cost { dollars: x, estimated: 1 }
+        if catalog_cost(item.tokens, item.speed, item.agent == "Hermes", rate) is .Some(x) {
+            return x
         }
     }
     Cost { missing: 1 }
 }
 
 priv struct Usage {
+    timestamp: i64, day: str = "", hour: str = "", provider: str, project: str, counts: Tokens,
     agent: str, model: str, session: str, search: str, tokens: u64, cost: Cost,
 }
 pub struct History { priv items: Vec<Usage> = [] }
@@ -76,15 +89,85 @@ priv fn history(data: str, rates: Catalog) -> History fails { std.json.Bad } {
         let item = index.entries[i]
         if item.parent != i { continue }
         let t = item.tokens
-        let search = std.text.lower("${item.agent} ${item.model} ${item.project}")
+        let provider = provider_key(item)
+        let project = first(item.project,"Sin proyecto")
+        let search = std.text.lower("${item.agent} ${agent_name(item.agent)} ${item.model} $project $provider")
         output.items.push(Usage { agent: item.agent.clone(), model: item.model.clone(),
+            timestamp: item.timestamp, counts: t, provider, project,
             session: "${item.agent}:${item.session}", search, tokens: t.input + t.read + t.write + t.output,
             cost: price(item, rates) })
     }
     output
 }
 
-pub struct Filters { pub query: str = "", pub by_model: bool = false, pub missing: bool = false }
+pub fn agent_name(agent: str) -> str {
+    match agent {
+        "Omp" => "Oh My Pi"
+        "CommandCode" => "Command Code"
+        "Hermes" => "Hermes Agent"
+        _ => agent.clone()
+    }
+}
+
+priv fn provider_key(item: Entry) -> str {
+    let parts = item.model.split("/")
+    let prefix = if parts.len() > 1 { parts[0].clone() } else { "" }
+    let key = std.text.ascii_lower_str(first(item.provider,prefix))
+    let model = std.text.ascii_lower_str(last_part(item.model))
+    if key == "openai-codex" { return "openai" }
+    if key == "gemini" || key == "google-gemini" { return "google" }
+    if key == "zai" || key == "zai-org" || key == "z.ai" { return "z-ai" }
+    if key == "deepseek-ai" { return "deepseek" }
+    if key == "minimaxai" { return "minimax" }
+    if !key.is_empty() && key != "unknown" && key != "auto" && key != "antigravity-acp" { return key }
+    if model.starts_with("claude-") { return "anthropic" }
+    if model.starts_with("gemini-") { return "google" }
+    if model.starts_with("gpt-") || model.starts_with("o1") || model.starts_with("o3") || model.starts_with("o4") { return "openai" }
+    if model.starts_with("deepseek-") { return "deepseek" }
+    if model.starts_with("glm-") { return "z-ai" }
+    if model.starts_with("qwen") { return "qwen" }
+    "Desconocido"
+}
+
+priv fn prepare_dates(mut history: History) needs { Storage } {
+    for item in mut history.items {
+        let date = Storage.local_hour(item.timestamp)
+        let digits = "$date"
+        item.day = if digits.len() == 10 { "${digits[0..4]}-${digits[4..6]}-${digits[6..8]}" } else { "Sin fecha" }
+        if digits.len() == 10 { item.hour = "${item.day} ${digits[8..10]}:00" }
+    }
+}
+
+@derive(std.Json)
+pub struct Filters {
+    pub query: str = "",
+    pub group: str = "Agente",
+    pub missing: bool = false,
+    pub days: u32 = 0,
+    pub since: i64 = 0,
+    pub start: str = "",
+    pub end: str = "",
+    pub agent: str = "",
+    pub provider: str = "",
+    pub project: str = "",
+    pub model: str = "",
+    pub day: str = "",
+    pub hour: str = "",
+}
+
+priv fn matches(item: Usage, f: Filters, needle: str) -> bool {
+    if f.missing && item.cost.missing == 0 { return false }
+    if item.timestamp < f.since { return false }
+    if !f.start.is_empty() && item.day < f.start { return false }
+    if !f.end.is_empty() && item.day > f.end { return false }
+    if !f.agent.is_empty() && item.agent != f.agent { return false }
+    if !f.provider.is_empty() && item.provider != f.provider { return false }
+    if !f.project.is_empty() && item.project != f.project { return false }
+    if !f.model.is_empty() && item.model != f.model { return false }
+    if !f.hour.is_empty() && item.hour != f.hour { return false }
+    if !f.day.is_empty() && item.day != f.day { return false }
+    needle.is_empty() || item.search.contains(needle)
+}
 
 pub fn filter_report(data: History, filters: Filters) -> Report {
     let needle = std.text.lower(filters.query.trim())
@@ -95,14 +178,29 @@ pub fn filter_report(data: History, filters: Filters) -> Report {
     let total: u64 = 0
     let cost = Cost {}
     for item in data.items {
-        if filters.missing && item.cost.missing == 0 { continue }
-        if !needle.is_empty() && !item.search.contains(needle) { continue }
-        let key = if filters.by_model { item.model } else { item.agent }
+        if !matches(item, filters, needle) { continue }
+        let name = match filters.group {
+            "Mapa" => item.model
+            "Red" => item.model
+            "Modelo" => item.model
+            "Hora" => item.hour
+            "Día" => item.day
+            "Proveedor" => item.provider
+            "Proyecto" => item.project
+            "Sesión" => item.session
+            _ => item.agent
+        }
+        let parent = if filters.group == "Mapa" { item.provider } else if filters.group == "Red" { item.agent } else { "" }
+        let key = "${parent.len()}:$parent$name"
         let slot = ids.lookup(key) ?? rows.len()
         if slot == rows.len() {
-            ids.insert(key.clone(), slot)
-            rows.push(AgentRow { agent: key.clone(), tokens: 0, sessions: 0 })
+            ids.insert(move key, slot)
+            rows.push(AgentRow { agent: name.clone(), parent: parent.clone(), tokens: 0, sessions: 0 })
         }
+        rows[slot].counts.input += item.counts.input
+        rows[slot].counts.output += item.counts.output
+        rows[slot].counts.read += item.counts.read
+        rows[slot].counts.write += item.counts.write
         total += item.tokens
         add(mut cost, item.cost)
         rows[slot].tokens += item.tokens

@@ -1,0 +1,37 @@
+namespace tokenbroken.gui
+
+pub extern service Plots {
+    fn start(graph: u32, metric: u32) = "tb_chart_start"
+    fn add(name: [u8], parent: [u8], caption: [u8], amount: u64) = "tb_chart_add"
+    fn show() -> u32 = "tb_chart_show"
+}
+
+priv fn plot(mut panel: Panel, graph: bool) -> bool needs { Plots } {
+    let f = panel.filters.clone()
+    let hourly = !graph && f.days == 1
+    f.group = if hourly { "Hora" } else if !graph { "Día" } else if panel.map_agents { "Red" } else { "Mapa" }
+    let series = tokenbroken.filter_report(panel.history, f)
+    if series.rows.is_empty() { return false }
+    Plots.start(if hourly { 2 } else if graph { 1 } else { 0 }, match panel.metric { .Tokens => 0, .Sessions => 1, .Cost => 2 })
+    let total = quantity(series.tokens,series.sessions,series.cost,panel.metric)
+    for row in series.rows {
+        let value = amount(row,panel.metric)
+        let fraction = if total == 0 { 0 } else { (1000.0 * value.to_f64()/total.to_f64()+0.5).to_u64() }
+        let caption = "${grouped(row.tokens)} tokens · ${row.sessions} sesiones · ${tokenbroken.price_label(row.cost)} · ${fraction/10},${fraction%10} %"
+        Plots.add(row.agent,row.parent,caption,value)
+    }
+    let selected = Plots.show().to_u64()
+    if selected == 0 || selected > series.rows.len() { return false }
+    let row = series.rows[selected-1]
+    if graph {
+        panel.filters.model = row.agent.clone()
+        if panel.map_agents { panel.filters.agent = row.parent.clone() }
+        else { panel.filters.provider = row.parent.clone() }
+    } else if hourly {
+        panel.filters.hour = row.agent.clone()
+    } else {
+        panel.filters.day = row.agent.clone()
+    }
+    panel.filters.group = "Sesión"
+    true
+}

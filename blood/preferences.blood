@@ -1,0 +1,40 @@
+namespace tokenbroken.gui
+
+@derive(std.Json)
+priv struct Preferences {
+    filters: tokenbroken.Filters = tokenbroken.Filters {},
+    metric: str = "Tokens",
+    ascending: bool = false,
+    map_agents: bool = false,
+    compact: bool = false,
+}
+
+priv fn folder() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    let root = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    "$root/tokenbroken-blood"
+}
+
+priv fn read_prefs() -> Preferences needs { std.sys.Fs, std.sys.Env } {
+    let content: Option<str> = try std.sys.Fs.read_text("${folder()}/view.json")
+    let .Some(data) = content else { return Preferences {} }
+    let prefs = std.json.decode<Preferences>(data) ?? Preferences {}
+    let groups: Vec<str> = ["Agente","Proveedor","Modelo","Proyecto","Día","Sesión"]
+    if !groups.contains(prefs.filters.group) || prefs.filters.days > 36525 { return Preferences {} }
+    prefs
+}
+
+priv fn save_prefs(panel: Panel) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let dir = folder()
+    std.sys.Fs.make_dir_all(dir)?
+    let prefs = Preferences { filters: panel.filters.clone(), metric: metric_title(panel.metric),
+        ascending: panel.ascending, map_agents: panel.map_agents, compact: panel.compact }
+    std.sys.Fs.write_atomic("$dir/view.json", std.json.encode(prefs))?
+}
+
+priv fn valid_date(date: str) -> bool {
+    if date.is_empty() { return true }
+    if date.len() != 10 || date.byte(4) != 45 || date.byte(7) != 45 { return false }
+    let result = try std.time.parse_rfc3339("${date}T00:00:00Z")
+    result.is_ok()
+}

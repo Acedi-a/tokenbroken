@@ -1,0 +1,46 @@
+namespace tokenbroken
+
+test "Codex ignora instantáneas repetidas y descuenta las lecturas" {
+    let turn = r#"{"type":"turn_context","payload":{"model":"demo"}}"#
+    let snapshot = r#"{"type":"event_msg","timestamp":"2026-11-27T18:00:00Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":42,"cached_input_tokens":40,"output_tokens":7},"total_token_usage":{"input_tokens":42,"cached_input_tokens":40,"output_tokens":7}}}}"#
+    let rows = codex("$turn\n$snapshot\n$snapshot","sample")
+    assert rows.len() == 1
+    assert rows[0].tokens.input == 2 && total(rows[0].tokens) == 49
+    let usage = r#"{"type":"token_usage_record","timestamp":1700000001,"payload":{"response_id":"req","usage":{"input_tokens":7,"output_tokens":3}}}"#
+    let ledger = codex("$turn\n$usage\n$usage\n$snapshot","sample")
+    assert ledger.len() == 1 && ledger[0].id == "response:req"
+}
+
+test "OMP incluye llamadas auxiliares e ignora herramientas y líneas rotas" {
+    let head = r#"{"type":"session","id":"test","cwd":"/tmp/project"}"#
+    let reply = r#"{"type":"message","timestamp":1760000000,"message":{"role":"assistant","model":"demo","provider":"pi","usage":{"input":7,"output":9,"cacheRead":4}}}"#
+    let tool = reply.replace("assistant","tool")
+    let aux = r#"{"type":"model_usage","timestamp":1760000001,"model":"other","usage":{"input":5,"output":3,"cost":{"total":0}}}"#
+    let rows = messages("$head\n$reply\n$tool\nbroken\n$aux","Omp","fallback")
+    assert rows.len() == 2 && rows[0].model == "pi/demo"
+    assert rows[0].session == "test" && total(rows[0].tokens) == 20
+    assert rows[1].reported.is_none() && total(rows[1].tokens) == 8
+}
+
+test "OpenCode importa el modelo y suma el razonamiento" {
+    let rows: Vec<Record> = []
+    let json = r#"{"time":{"created":1700000000000},"providerID":"opencode","modelID":"demo-free","role":"assistant","tokens":{"input":5,"output":3,"reasoning":4,"cache":{"read":7}},"cost":0}"#
+    open_message(std.json.Cursor.new(json),mut rows)
+    assert rows.len() == 1 && total(rows[0].tokens) == 19
+    assert rows[0].reported == .Some(0.0)
+}
+
+test "Antigravity descarta campos de longitud imposible" {
+    assert num(decoded("08ac02"),1) == 300
+    assert num(decoded("08ac0212ff"),1) == 0
+}
+
+test "los filtros locales combinan fechas, proveedor y proyecto" {
+    let input = r#"[{"agent":"Pi","session":"s","id":"x","project":"/repo","model":"gpt-4","timestamp":1700000000000,"tokens":{"input":1,"read":2,"write":3,"output":4}}]"#
+    let data = history(input, Catalog {})?
+    provide { Storage } { prepare_dates(mut data) }
+    let selected = Filters { start: "2023-11-13", end: "2023-11-16", provider: "openai", project: "/repo", group: "Sesión" }
+    assert filter_report(data,selected).tokens == 10
+    selected.start = "2023-11-17"
+    assert filter_report(data,selected).tokens == 0
+}

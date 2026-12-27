@@ -28,12 +28,16 @@ priv fn catalog(data: str) -> Catalog fails { std.json.Bad, std.Malformed } {
     result
 }
 
-priv fn charge(t: Tokens, rates: Vec<f64>) -> Option<f64> {
+priv fn charge(t: Tokens, rates: Vec<f64>) -> Option<Cost> {
     if rates.len() != 4 { return .None }
-    .Some(t.input.to_f64() * rates[0] + t.output.to_f64() * rates[1] + t.read.to_f64() * rates[2] + t.write.to_f64() * rates[3])
+    let input = t.input.to_f64() * rates[0]
+    let output = t.output.to_f64() * rates[1]
+    let read = t.read.to_f64() * rates[2]
+    let write = t.write.to_f64() * rates[3]
+    .Some(Cost { dollars: input + output + read + write, input, output, read, write, estimated: 1, detailed: 1 })
 }
 
-priv fn priced(t: Tokens, speed: str, rates: Rates) -> Option<f64> {
+priv fn priced(t: Tokens, speed: str, rates: Rates) -> Option<Cost> {
     if speed == "Priority" {
         if rates.priority is .Some(p) { return charge(t, p) }
         return .None
@@ -45,7 +49,7 @@ priv fn priced(t: Tokens, speed: str, rates: Rates) -> Option<f64> {
     charge(t, rates.base)
 }
 
-priv fn cost_at(t: Tokens, speed: str, hermes: bool, rate: Rate) -> Option<f64> {
+priv fn catalog_cost(t: Tokens, speed: str, hermes: bool, rate: Rate) -> Option<Cost> {
     let input = if hermes { 0 } else { t.input + t.read + t.write }
     for tier in rate.tiers {
         if input > tier.threshold {

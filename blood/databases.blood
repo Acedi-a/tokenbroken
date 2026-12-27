@@ -1,0 +1,64 @@
+namespace tokenbroken
+
+priv fn open_message(row: std.json.Cursor, mut records: Vec<Record>) {
+    let role = text(row, "role")
+    if !role.is_empty() && role != "assistant" { return }
+    let model = row.field("model") ?? std.json.Cursor.new("{}")
+    let name = first(text(model,"id"),first(text(model,"modelID"),first(text(row,"modelID"),text(row,"model"))))
+    let provider = first(text(model,"providerID"),text(row,"providerID"))
+    let created = timestamp(row.field("time") ?? row, "created")
+    let ms = if created == 0 { row.i64_or("at",0) ?? 0 } else { created }
+    if ms == 0 || name.is_empty() { return }
+    let .Some(u) = row.opt_field("tokens") ?? .None else { return }
+    let cache = u.field("cache") ?? std.json.Cursor.new("{}")
+    let t = Tokens { input: number(u,"input"), output: number(u,"output") + number(u,"reasoning"),
+        read: number(cache,"read"), write: number(cache,"write") }
+    if total(t) == 0 { return }
+    let free = (provider == "opencode" || provider == "opencode-go") && name.ends_with("-free")
+    records.push(Record { agent: "OpenCode", id: text(row,"id"), session: text(row,"sessionID"), tokens: t,
+        model: qualified(name,provider), source_provider: .Some(provider), timestamp: ms, reported: money(row,"cost",free),
+        project: .Some(first(text(row,"directory"),text(row.field("path") ?? row,"cwd"))) })
+}
+
+priv fn opencode(path: str) -> Option<Vec<Record>> needs { Storage } {
+    let records: Vec<Record> = []
+    let .Some(tables) = query(path,"SELECT name FROM sqlite_master WHERE type='table'") else { return .None }
+    let session = (query(path,"SELECT name FROM pragma_table_info('session')") ?? "").lines().contains("directory")
+    let directory = if session { "(SELECT directory FROM session s WHERE s.id=m.session_id)" } else { "NULL" }
+    for table in ["message", "session_message"] {
+        if !tables.lines().contains(table) { continue }
+        let fields = query(path,"SELECT name FROM pragma_table_info('$table')") ?? ""
+        let at = if fields.lines().contains("time_created") { "time_created" } else { "NULL" }
+        let extra = if table == "session_message" { " AND type IN ('assistant','compaction')" } else { "" }
+        let sql = "SELECT json_object('id',id,'sessionID',session_id,'at',$at,'directory',$directory,'tokens',data->'$$.tokens','cost',data->'$$.cost','model',data->'$$.model','modelID',data->'$$.modelID','providerID',data->'$$.providerID','time',data->'$$.time','path',data->'$$.path') FROM $table m WHERE CASE WHEN json_valid(data) THEN coalesce(data->>'$$.role','assistant')='assistant' AND json_type(data,'$$.tokens')='object' END$extra"
+        let .Some(data) = query(path,sql) else { return .None }
+        for line in data.lines() { open_message(std.json.Cursor.new(line), mut records) }
+    }
+    .Some(move records)
+}
+
+priv fn hermes(path: str) -> Option<Vec<Record>> needs { Storage } {
+    let .Some(tables) = query(path,"SELECT name FROM sqlite_master WHERE type='table'") else { return .None }
+    let fields = (query(path,"SELECT name FROM pragma_table_info('sessions')") ?? "").lines()
+    let cwd = if fields.contains("cwd") { "s.cwd" } else { "NULL" }
+    let project = if fields.contains("git_repo_root") { "coalesce(nullif(s.git_repo_root,''),$cwd)" } else { cwd.clone() }
+    let sql = "SELECT json_object('id',s.id,'session',s.id,'start',started_at,'model',model,'input',input_tokens,'read',cache_read_tokens,'write',cache_write_tokens,'output',output_tokens,'actual',actual_cost_usd,'estimate',estimated_cost_usd,'provider',billing_provider,'project',$project) FROM sessions s"
+    if tables.lines().contains("session_model_usage") {
+        sql.push(" WHERE NOT EXISTS (SELECT 1 FROM session_model_usage m WHERE m.session_id=s.id) UNION ALL SELECT json_object('id',m.session_id||':'||m.rowid,'session',m.session_id,'start',coalesce(nullif(m.first_seen,0),s.started_at),'model',m.model,'input',m.input_tokens,'read',m.cache_read_tokens,'write',m.cache_write_tokens,'output',m.output_tokens,'actual',CASE WHEN m.actual_cost_usd>0 OR m.cost_status='actual' THEN m.actual_cost_usd END,'estimate',m.estimated_cost_usd,'provider',m.billing_provider,'project',$project) FROM session_model_usage m JOIN sessions s ON s.id=m.session_id")
+    }
+    let .Some(data) = query(path,sql) else { return .None }
+    let records: Vec<Record> = []
+    for line in data.lines() {
+        let row = std.json.Cursor.new(line)
+        let t = Tokens { input: number(row,"input"), read: number(row,"read"), write: number(row,"write"), output: number(row,"output") }
+        if total(t) == 0 { continue }
+        let provider = text(row,"provider")
+        let start = row.f64_or("start",0.0) ?? 0.0
+        if start < 0.0 || start > 10000000000.0 { continue }
+        records.push(Record { agent: "Hermes", session: text(row,"session"), id: text(row,"id"), tokens: t,
+            model: qualified(first(text(row,"model"),"Desconocido"),provider), source_provider: .Some(provider),
+            timestamp: (start * 1000.0).to_i64(), project: .Some(text(row,"project")),
+            reported: money(row,"actual",true), estimated: money(row,"estimate",false) })
+    }
+    .Some(move records)
+}

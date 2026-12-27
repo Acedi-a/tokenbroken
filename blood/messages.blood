@@ -1,0 +1,101 @@
+namespace tokenbroken
+
+priv fn text(c: std.json.Cursor, key: str) -> str {
+    (c.str_or(key, "") ?? "").trim()
+}
+
+priv fn number(c: std.json.Cursor, key: str) -> u64 {
+    let n = c.u64_or(key, 0) ?? 0
+    if n < 1000000000000 { n } else { 0 }
+}
+
+priv fn timestamp(c: std.json.Cursor, key: str) -> i64 {
+    let value = c.i64_or(key, 0) ?? 0
+    if value != 0 {
+        return if value > -10000000000 && value < 10000000000 { value * 1000 } else { value }
+    }
+    let parsed: Option<std.time.Timestamp> = try std.time.parse_rfc3339(text(c, key))
+    if parsed is .Some(t) { return t.ns / 1000000 }
+    0
+}
+
+priv fn first(a: str, b: str) -> str {
+    if a.is_empty() { b.clone() } else { a.clone() }
+}
+
+priv fn qualified(model: str, provider: str) -> str {
+    if provider.is_empty() || model.contains("/") { return model.clone() }
+    "$provider/$model"
+}
+
+priv fn money(c: std.json.Cursor, key: str, zero: bool) -> Option<f64> {
+    let n = c.f64_or(key, -1.0) ?? -1.0
+    if n > 0.0 || (zero && n == 0.0) { return .Some(n) }
+    .None
+}
+
+priv fn total(t: Tokens) -> u64 { t.input + t.output + t.read + t.write }
+
+priv fn messages(data: str, agent: str, stem: str) -> Vec<Record> {
+    let items: Vec<Record> = []
+    let session = stem.clone()
+    let project = ""
+    for line in data.lines() {
+        if !line.contains("usage") && !line.contains("session") { continue }
+        let row = std.json.Cursor.new(line)
+        let kind = text(row, "type")
+        let cwd = first(text(row, "cwd"), text(row, "projectPath"))
+        if kind == "session" {
+            session = first(text(row, "id"), first(text(row, "sessionId"), session))
+            project = move cwd
+            continue
+        }
+        let ms = timestamp(row, "timestamp")
+        if ms == 0 { continue }
+        let msg = row.field("message") ?? std.json.Cursor.new("{}")
+        let role = text(msg, "role")
+        let source = row
+        if agent == "Omp" {
+            if kind == "message" && role == "assistant" { source = msg }
+            else if kind != "model_usage" { continue }
+        } else if agent == "Pi" {
+            if (msg.opt_field("usage") ?? .None).is_some() { source = msg }
+        } else if role != "" && role != "assistant" { continue }
+        let .Some(u) = source.opt_field("usage") ?? .None else { continue }
+        let provider = text(source, "provider")
+        let name = first(text(source, "responseModel"), first(text(source, "model"), first(text(row, "model"), "Desconocido")))
+        let model = qualified(name, provider)
+        let t = Tokens { input: number(u,"input"), output: number(u,"output"), read: number(u,"cacheRead"), write: number(u,"cacheWrite") }
+        let breakdown = u.field("cost") ?? std.json.Cursor.new("{}")
+        let cost = money(breakdown, "total", false)
+        let parts: Option<Vec<f64>> = .None
+        if agent != "CommandCode" {
+            if cost is .Some(dollars) {
+                let values: Vec<f64> = []
+                let sum: f64 = 0.0
+                for key in ["input","output","cacheRead","cacheWrite"] {
+                    if money(breakdown,key,true) is .Some(n) { values.push(n); sum += n }
+                }
+                if values.len() == 4 && sum >= dollars-0.00000001 && sum <= dollars+0.00000001 {
+                    parts = .Some(move values)
+                }
+            }
+        }
+        if agent == "CommandCode" {
+            t.read = number(u, "cacheReadTokens")
+            t.write = number(u, "cacheWriteTokens")
+            t.output = number(u, "outputTokens")
+            let cached = t.read + t.write
+            t.input = std.num.max(cached, number(u, "inputTokens")) - cached
+            cost = money(u, "costUsd", true)
+            if cost.is_none() { cost = money(row, "costUsd", true) }
+        }
+        if total(t) == 0 { continue }
+        let response = text(msg.field("meta") ?? msg, "messageId")
+        let key = text(row, "id")
+        let id = if response.is_empty() { "$key:$ms:$model:${total(t)}" } else { "response:$response" }
+        items.push(Record { agent: agent.clone(), session: session.clone(), id, model, timestamp: ms, tokens: t,
+            source_provider: .Some(provider), reported: cost, reported_parts: parts, project: .Some(first(project, cwd)) })
+    }
+    items
+}

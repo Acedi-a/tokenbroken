@@ -1,0 +1,148 @@
+namespace tokenbroken
+
+// Only decode protobuf metadata. No conversation text is stored in the index.
+priv struct Proto { numbers: Map<u64,u64> = Map.new(), fields: Vec<Blob> = [] }
+priv struct Blob { tag: u64, data: Vec<u8> }
+
+priv fn varint(data: Vec<u8>, mut pos: u64) -> Option<u64> {
+    let n: u64 = 0
+    for i in 0..10 {
+        if pos >= data.len() { return .None }
+        let b = data[pos].to_u64()
+        pos += 1
+        if i == 9 && b > 1 { return .None }
+        n = n | ((b & 127) << (i * 7))
+        if b < 128 { return .Some(n) }
+    }
+    .None
+}
+
+priv fn proto(data: Vec<u8>) -> Proto {
+    let p = Proto {}
+    let pos: u64 = 0
+    while pos < data.len() {
+        let .Some(tag) = varint(data, mut pos) else { return Proto {} }
+        let key = tag >> 3
+        if key == 0 { return Proto {} }
+        match tag & 7 {
+            0 => {
+                let .Some(n) = varint(data, mut pos) else { return Proto {} }
+                if !p.numbers.contains(key) { p.numbers.insert(key,n) }
+            }
+            1 => pos += 8
+            2 => {
+                let .Some(size) = varint(data, mut pos) else { return Proto {} }
+                if size > data.len()-pos { return Proto {} }
+                p.fields.push(Blob { tag: key, data: data.slice(pos,pos+size) })
+                pos += size
+            }
+            5 => pos += 4
+            _ => return Proto {}
+        }
+        if pos > data.len() { return Proto {} }
+    }
+    p
+}
+
+priv fn decoded(hex: str) -> Proto {
+    let bytes = Vec.filled<u8>(hex.len()/2,0)
+    let n = std.enc.hex_decode(hex, mut bytes) ?? 0
+    if n != bytes.len() { return Proto {} }
+    proto(bytes)
+}
+
+priv fn num(p: Proto, key: u64) -> u64 { p.numbers.lookup(key) ?? 0 }
+
+priv fn nested(p: Proto, key: u64) -> Proto {
+    for field in p.fields { if field.tag == key { return proto(field.data) } }
+    Proto {}
+}
+
+priv fn string_field(p: Proto, key: u64) -> str {
+    for field in p.fields {
+        if field.tag == key { return (std.text.from_utf8_slice(field.data) ?? "").trim() }
+    }
+    ""
+}
+
+priv fn proto_time(p: Proto, fallback: i64) -> i64 {
+    let seconds = num(p,1)
+    if seconds < 946684800 || seconds >= 4102444800 { return fallback }
+    (seconds * 1000 + std.num.min(999999999,num(p,2))/1000000).to_i64()
+}
+
+priv struct Generation { id: u64, model: str }
+
+priv fn antigravity(path: str, session: str, modified: i64) -> Option<Vec<Record>> needs { Storage } {
+    let .Some(tables) = query(path,"SELECT name FROM sqlite_master WHERE type='table'") else { return .None }
+    let fallback = modified
+    let project = ""
+    if tables.lines().contains("trajectory_metadata_blob") {
+        let meta = decoded((query(path,"SELECT hex(data) FROM trajectory_metadata_blob LIMIT 1") ?? "").trim())
+        fallback = proto_time(nested(meta,2),fallback)
+        let uri = string_field(meta,7)
+        if uri.starts_with("file:///") { project = uri[7..uri.len()].clone() }
+        else if uri.starts_with("/") { project = move uri }
+    }
+    let records: Vec<Record> = []
+    let generations = Map.new<i64,Generation>()
+    for table in ["gen_metadata","steps"] {
+        if !tables.lines().contains(table) { continue }
+        let step = table == "steps"
+        let col = if step { "metadata" } else { "data" }
+        let .Some(rows) = query(path,"SELECT idx||':'||hex($col) FROM $table WHERE $col IS NOT NULL ORDER BY idx") else { return .None }
+        for line in rows.lines() {
+            let parts = line.split(":")
+            if parts.len() != 2 { continue }
+            let idx = std.num.parse_i64(parts[0]) ?? 0
+            let root = decoded(parts[1])
+            let data = if step { move root } else { nested(root,1) }
+            let meta = if step { nested(data,24) } else { data.clone() }
+            let primary = if step { 9 } else { 4 }
+            let retry = if step { 28 } else { 17 }
+            let model_id = num(meta, if step { 1 } else { 3 })
+            if model_id == 0 { model_id = num(nested(data,primary),1) }
+            let model = ""
+            let keys: Vec<u64> = if step { [12,8] } else { [19,21] }
+            for key in keys {
+                let name = std.text.ascii_lower_str(string_field(meta,key)).replace(" (","-").replace(")","").replace(" ","-")
+                if !name.is_empty() && !name.starts_with("model-") && (!named(model) || named(name)) { model = move name }
+            }
+            if !step { generations.insert(idx,Generation { id: model_id, model: model.clone() }) }
+            let ms = if step { proto_time(nested(data,8),proto_time(nested(data,1),fallback)) } else { proto_time(nested(nested(data,9),4),fallback) }
+            let usages: Vec<Proto> = []
+            for field in data.fields {
+                if field.tag == primary { usages.push(proto(field.data)); break }
+            }
+            for field in data.fields {
+                if field.tag == retry { usages.push(nested(proto(field.data),2)) }
+            }
+            for i in 0..usages.len() {
+                let u = usages[i]
+                let id = num(u,1)
+                if id == 0 { id = model_id }
+                let name = if id == model_id { model.clone() } else { "" }
+                if name.is_empty() {
+                    if generations.get_view(idx) is .Some(g) {
+                        if g.id == id { name = g.model.clone() }
+                    }
+                }
+                let t = Tokens { input: limited(u,2), read: limited(u,5), write: limited(u,4),
+                    output: std.num.max(limited(u,3),limited(u,9)+limited(u,10)) }
+                if total(t) == 0 { continue }
+                let aliases: Vec<str> = []
+                let tags: Vec<u64> = [11,12,7]
+                for k in tags {
+                    let key = string_field(u,k)
+                    if !key.is_empty() { aliases.push("request:$k:$key") }
+                }
+                records.push(Record { agent: "Antigravity", session: session.clone(), tokens: t, model: name,
+                    id: "$session:$table:$idx:$i", model_id: if id == 0 { .None } else { .Some(id) },
+                    timestamp: ms, project: .Some(project.clone()), aliases })
+            }
+        }
+    }
+    .Some(move records)
+}
+
+priv fn limited(p: Proto, key: u64) -> u64 { std.num.min(1000000000000,num(p,key)) }

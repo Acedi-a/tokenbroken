@@ -10,12 +10,20 @@ priv fn bar(amount: u64, peak: u64) -> str {
 
 @derive(Copy, Eq)
 priv enum Metric { Tokens, Sessions, Cost }
-priv enum Action { Sort(Metric), Search(str), Models(bool), Unknown(bool), Clear, Export, Save(str), Reload }
+priv enum Action { Sort(Metric), Search(str), Group(str), Period(u32), Drill(str), Details(u64), Chart(bool), MapAgents(bool), Order, Compact(bool), Dates, Start(str), End(str), Range, Page(u64), Back, Unknown(bool), Clear, Export, Save(str), Reload }
 priv struct Panel {
     history: tokenbroken.History,
     report: tokenbroken.Report,
     filters: tokenbroken.Filters = tokenbroken.Filters {},
     metric: Metric = .Tokens,
+    ascending: bool = false,
+    map_agents: bool = false,
+    compact: bool = false,
+    dates: bool = false,
+    start: str = "",
+    end: str = "",
+    page: u64 = 0,
+    previous: Vec<tokenbroken.Filters> = [],
 }
 
 priv fn quantity(tokens: u64, sessions: u64, cost: tokenbroken.Cost, metric: Metric) -> u64 {
@@ -32,18 +40,21 @@ priv fn amount(row: tokenbroken.AgentRow, metric: Metric) -> u64 {
 
 priv fn sort_rows(mut panel: Panel) {
     let metric = panel.metric
-    panel.report.rows.sort_by { a, b => amount(b, metric).cmp(amount(a, metric)) }
+    let ascending = panel.ascending
+    panel.report.rows.sort_by { a, b =>
+        if ascending { amount(a, metric).cmp(amount(b, metric)) } else { amount(b, metric).cmp(amount(a, metric)) }
+    }
 }
 
 priv fn apply(mut panel: Panel, move msg: Action, mut commands: native.Commands<Action>)
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    needs { Plots, tokenbroken.Storage, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } {
     match move msg {
         .Export => {
             commands.save_as(.Save, "tokenbroken.csv", ["csv"])
             return
         }
         .Save(path) => {
-            save_csv(path, panel.report, panel.filters.by_model) catch {
+            save_csv(path, panel.report, panel.filters.group) catch {
                 std.sys.IoError { .. } => commands.alert("No se pudo guardar el CSV", path, .Error)
             }
             return
@@ -55,18 +66,98 @@ priv fn apply(mut panel: Panel, move msg: Action, mut commands: native.Commands<
             }
             panel.history = move data
         }
-        .Sort(metric) => {
-            panel.metric = metric
-            sort_rows(mut panel)
+        .Sort(metric) => panel.metric = metric
+        .Order => panel.ascending = !panel.ascending
+        .Compact(enable) => panel.compact = enable
+        .Search(text) => panel.filters.query = move text
+        .Group(group) => panel.filters.group = move group
+        .Unknown(enabled) => panel.filters.missing = enabled
+        .MapAgents(enabled) => panel.map_agents = enabled
+        .Page(page) => { panel.page = page; return }
+        .Dates => { panel.dates = !panel.dates; return }
+        .Start(value) => { panel.start = move value; return }
+        .End(value) => { panel.end = move value; return }
+        .Range => {
+            if !valid_date(panel.start) || !valid_date(panel.end) || (!panel.end.is_empty() && panel.start > panel.end) {
+                commands.alert("Intervalo inválido", "Usa AAAA-MM-DD y comprueba el orden de las fechas.", .Error)
+                return
+            }
+            panel.filters.start = panel.start.clone()
+            panel.filters.end = panel.end.clone()
+            panel.filters.day = ""
+            panel.filters.hour = ""
+            panel.filters.days = 0
+        }
+        .Period(days) => {
+            panel.filters.days = days
+            panel.filters.start = ""
+            panel.filters.end = ""
+            panel.filters.day = ""
+            panel.filters.hour = ""
+            panel.start = ""
+            panel.end = ""
+            panel.dates = false
+        }
+        .Drill(name) => {
+            panel.previous.push(panel.filters.clone())
+            match panel.filters.group {
+                "Agente" => panel.filters.agent = move name
+                "Modelo" => panel.filters.model = move name
+                "Proveedor" => panel.filters.provider = move name
+                "Proyecto" => panel.filters.project = move name
+                "Día" => panel.filters.day = move name
+                _ => {}
+            }
+            panel.filters.group = if panel.filters.group == "Modelo" || panel.filters.group == "Día" { "Sesión" } else { "Modelo" }
+        }
+        .Chart(graph) => {
+            let old = panel.filters.clone()
+            if !plot(mut panel, graph) { return }
+            panel.previous.push(move old)
+        }
+        .Back => {
+            if !panel.previous.is_empty() {
+                panel.filters = panel.previous.pop() ?? tokenbroken.Filters {}
+                panel.start = panel.filters.start.clone()
+                panel.end = panel.filters.end.clone()
+            }
+        }
+        .Details(index) => {
+            if index >= panel.report.rows.len() { return }
+            let row = panel.report.rows[index]
+            let t = row.counts
+            let c = row.cost
+            let details = "Entrada: ${grouped(t.input)}\nSalida: ${grouped(t.output)}\nLectura de caché: ${grouped(t.read)}\nEscritura de caché: ${grouped(t.write)}\n\n${tokenbroken.price_label(c)}\n${c.reported} registrados · ${c.estimated} estimados · ${c.missing} sin tarifa"
+            if c.detailed > 0 {
+                details.push("\n\nImportes desglosados en ${c.detailed} registros\nEntrada: ${usd(c.input)} · Salida: ${usd(c.output)}\nLectura: ${usd(c.read)} · Escritura: ${usd(c.write)}")
+            }
+            commands.alert(row.agent, details)
             return
         }
-        .Search(text) => panel.filters.query = move text
-        .Models(enabled) => panel.filters.by_model = enabled
-        .Unknown(enabled) => panel.filters.missing = enabled
-        .Clear => panel.filters = tokenbroken.Filters {}
+        .Clear => {
+            panel.filters = tokenbroken.Filters {}
+            panel.previous.clear()
+            panel.start = ""
+            panel.end = ""
+            panel.dates = false
+        }
     }
+    panel.page = 0
+    panel.filters.since = tokenbroken.Storage.since(tokenbroken.Storage.now(),panel.filters.days)
     panel.report = tokenbroken.filter_report(panel.history, panel.filters)
     sort_rows(mut panel)
+    save_prefs(panel) catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("No se pudieron guardar las preferencias.")
+    }
+}
+
+priv fn usd(x: f64) -> str {
+    let n = (x * 10000.0 + 0.5).to_u64()
+    "${n/10000},${n/1000%10}${n/100%10}${n/10%10}${n%10} US$$"
+}
+
+priv fn metric_title(metric: Metric) -> str {
+    match metric { .Sessions => "Sesiones", .Cost => "Coste", .Tokens => "Tokens" }
 }
 
 priv fn tab(mut v: native.View<Action>, title: str, metric: Metric, active: Metric) {
@@ -97,8 +188,42 @@ priv fn native_view(state: Panel, mut v: native.View<Action>) {
         tab(mut v, "Sesiones", .Sessions, metric)
         tab(mut v, "Coste", .Cost, metric)
         v.spacer()
-        v.checkbox("Por modelo", state.filters.by_model) { on => .Models(on) }
+        v.button(if state.ascending { "Menor primero" } else { "Mayor primero" }, .Order)
+        v.checkbox("Compacto", state.compact) { on => .Compact(on) }
         v.checkbox("Sin tarifa", state.filters.missing) { on => .Unknown(on) }
+    }
+    let f = state.filters
+    v.row { mut v =>
+        for name in ["Agente","Proveedor","Modelo","Proyecto","Día","Sesión"] {
+            v.button_with(name, native.Button { enabled: name != f.group, quiet: name != f.group }, .Group(name.clone()))
+        }
+    }
+    v.row { mut v =>
+        let periods: Vec<u32> = [1,7,30,90,0]
+        for days in periods {
+            let title = if days == 0 { "Todo" } else if days == 1 { "24 h" } else { "$days días" }
+            v.button_with(title, native.Button { enabled: days != f.days || !f.start.is_empty() || !f.end.is_empty() || !f.day.is_empty() || !f.hour.is_empty() }, .Period(days))
+        }
+        v.button("Fechas", .Dates)
+    }
+    if state.dates {
+        v.row { mut v =>
+            v.key("from")
+            v.text_field(state.start,native.TextField { placeholder: "Desde AAAA-MM-DD" }) { move value => .Start(move value) }
+            v.key("to")
+            v.text_field(state.end,native.TextField { placeholder: "Hasta AAAA-MM-DD" }) { move value => .End(move value) }
+            v.button("Aplicar", .Range)
+        }
+    }
+    let selected: Vec<str> = []
+    for field in [f.agent.clone(),f.provider.clone(),f.model.clone(),f.project.clone(),f.day.clone(),f.hour.clone(),f.start.clone(),f.end.clone()] {
+        if !field.is_empty() { selected.push(field.clone()) }
+    }
+    if !selected.is_empty() || !state.previous.is_empty() {
+        v.row { mut v =>
+            if !state.previous.is_empty() { v.button("Volver", .Back) }
+            v.label_with(std.text.join(selected,"  ·  "), .Secondary)
+        }
     }
     v.row { mut v =>
         v.key("search")
@@ -106,41 +231,60 @@ priv fn native_view(state: Panel, mut v: native.View<Action>) {
         v.button("Limpiar", .Clear)
     }
     v.row { mut v =>
-        v.button("Recargar índice", .Reload)
+        v.button("Actualizar", .Reload)
+        v.button_with("Gráfica",native.Button { enabled: !r.rows.is_empty() },.Chart(false))
+        v.button_with("Mapa",native.Button { enabled: !r.rows.is_empty() },.Chart(true))
+        v.checkbox("Por agente", state.map_agents) { on => .MapAgents(on) }
         v.spacer()
         v.button_with("Exportar CSV", native.Button { enabled: !r.rows.is_empty() }, .Export)
     }
     if r.rows.is_empty() { v.label("No hay registros para estos filtros.") }
-    if state.filters.by_model && metric == .Sessions {
+    if state.filters.group == "Modelo" && metric == .Sessions {
         v.label_with("Una sesión puede incluir varios modelos.", .Secondary)
     }
+    let offset = state.page * 40
+    let limit = std.num.min(r.rows.len(),offset+40)
+    if r.rows.len() > 40 {
+        v.row { mut v =>
+            if state.page > 0 { v.button("Anterior",.Page(state.page-1)) }
+            v.label("${offset+1}–$limit de ${r.rows.len()}")
+            if limit < r.rows.len() { v.button("Siguiente",.Page(state.page+1)) }
+        }
+    }
     v.list { mut v =>
-        for row in r.rows {
+        for index in offset..limit {
+            let row = r.rows[index]
             let n = amount(row, metric)
-            let peak = amount(r.rows[0], metric)
+            let peak = amount(r.rows[if state.ascending { r.rows.len()-1 } else { 0 }], metric)
             let share = if total == 0 { 0 } else { (1000.0 * n.to_f64() / total.to_f64() + 0.5).to_u64() }
             let price = tokenbroken.price_label(row.cost)
             v.key("group:${row.agent}")
             v.column_with(native.Stack { spacing: 2, padding: 6 }) { mut v =>
                 v.row { mut v =>
-                    v.label(if state.filters.by_model { row.agent } else { label(row.agent) })
+                    v.label(if f.group == "Agente" { label(row.agent) } else { row.agent })
+                    if f.group != "Sesión" { v.button_with("Ver", native.Button { quiet: true }, .Drill(row.agent.clone())) }
                     v.spacer()
-                    v.label(if metric == .Cost { price } else { grouped(n) })
+                    v.button_with(if metric == .Cost { price } else { grouped(n) }, native.Button { quiet: true }, .Details(index))
                     if total > 0 { v.label_with("${share / 10},${share % 10} %", .Secondary) }
                 }
-                v.row { mut v =>
+                if !state.compact { v.row { mut v =>
                     v.label_with(bar(n, peak), .Secondary)
                     v.spacer()
                     v.label_with(if metric == .Cost { "${grouped(row.tokens)} tokens" } else { price }, .Secondary)
-                }
+                } }
             }
         }
     }
 }
 
-pub fn open_native(move history: tokenbroken.History) -> u8 needs { native.Platform, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    let report = tokenbroken.filter_report(history, tokenbroken.Filters {})
-    let state = Panel { history: move history, report: move report }
+pub fn open_native(move history: tokenbroken.History) -> u8 needs { Plots, tokenbroken.Storage, native.Platform, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let prefs = read_prefs()
+    let filters = prefs.filters.clone()
+    filters.since = tokenbroken.Storage.since(tokenbroken.Storage.now(), filters.days)
+    let report = tokenbroken.filter_report(history, filters)
+    let metric: Metric = match prefs.metric { "Sesiones" => .Sessions, "Coste" => .Cost, _ => .Tokens }
+    let state = Panel { history: move history, report: move report, metric, ascending: prefs.ascending,
+        compact: prefs.compact, map_agents: prefs.map_agents, start: filters.start.clone(), end: filters.end.clone(), filters: move filters }
     sort_rows(mut state)
     native.run(native.Window { title: "Tokenbroken · Native", width: 820, height: 800 }, move state, native_view) { mut panel, move msg, mut commands =>
         apply(mut panel, move msg, mut commands)

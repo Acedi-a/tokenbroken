@@ -7,11 +7,11 @@ priv fn csv_name(name: str) -> str {
     "\"$prefix$escaped\""
 }
 
-priv fn csv(report: tokenbroken.Report, by_model: bool) -> str {
-    let first = if by_model { "Modelo" } else { "Agente" }
+priv fn csv(report: tokenbroken.Report, group: str) -> str {
+    let first = group
     let result = "$first,Tokens,Sesiones,Coste_USD,Registrados,Estimados,Sin_tarifa\r\n"
     for row in report.rows {
-        let name = csv_name(if by_model { row.agent } else { label(row.agent) })
+        let name = csv_name(if group == "Agente" { label(row.agent) } else { row.agent })
         let cost = row.cost
         let dollars = if cost.reported + cost.estimated == 0 { "" } else { "${cost.dollars}" }
         result.push("$name,${row.tokens},${row.sessions},$dollars,${cost.reported},${cost.estimated},${cost.missing}\r\n")
@@ -19,6 +19,6 @@ priv fn csv(report: tokenbroken.Report, by_model: bool) -> str {
     result
 }
 
-priv fn save_csv(path: str, report: tokenbroken.Report, by_model: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.write_atomic(path, csv(report, by_model))?
+priv fn save_csv(path: str, report: tokenbroken.Report, group: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(path, csv(report, group))?
 }

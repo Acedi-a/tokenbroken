@@ -1,0 +1,114 @@
+namespace tokenbroken
+
+priv fn codex_counts(c: std.json.Cursor, field: str) -> Option<Tokens> {
+    let .Some(u) = c.opt_field(field) ?? .None else { return .None }
+    let .Some(input) = u.opt_u64("input_tokens") ?? .None else { return .None }
+    let .Some(output) = u.opt_u64("output_tokens") ?? .None else { return .None }
+    let read = number(u, "cached_input_tokens")
+    let write = number(u, "cache_write_input_tokens")
+    if input < read + write || input >= 1000000000000 || output >= 1000000000000 { return .None }
+    .Some(Tokens { input: input - read - write, read, write, output })
+}
+
+priv fn delta(a: Tokens, b: Tokens) -> Option<Tokens> {
+    if a.input < b.input || a.read < b.read || a.output < b.output || a.write < b.write { return .None }
+    .Some(Tokens { input: a.input-b.input, read: a.read-b.read, write: a.write-b.write, output: a.output-b.output })
+}
+
+priv fn flush(mut result: Vec<Record>, mut pending: Vec<Record>) {
+    for item in pending { result.push(item.clone()) }
+    pending.clear()
+}
+
+priv fn codex(data: str, stem: str) -> Vec<Record> {
+    let result: Vec<Record> = []
+    let pending: Vec<Record> = []
+    let session = stem.clone()
+    let project = ""
+    let model = ""
+    let provider = ""
+    let speed = "Standard"
+    let header = false
+    let forked: i64 = 0
+    let ledger = false
+    let ids = Set.new<str>()
+    let cumulative: Option<Tokens> = .None
+    let previous: Option<Tokens> = .None
+    for line in data.lines() {
+        if !line.contains("token_count") && !line.contains("token_usage_record") && !line.contains("turn_context") && !line.contains("session_meta") && !line.contains("thread_settings_applied") { continue }
+        let row = std.json.Cursor.new(line)
+        let kind = text(row, "type")
+        let .Some(p) = row.opt_field("payload") ?? .None else { continue }
+        let ms = timestamp(row, "timestamp")
+        if kind == "session_meta" && !header {
+            header = true
+            session = first(text(p, "id"), first(text(p,"session_id"),session))
+            project = text(p,"cwd")
+            provider = text(p,"model_provider")
+            if !first(text(p,"forked_from_id"), text(p,"forked_from_thread_id")).is_empty() { forked = ms }
+            continue
+        }
+        if kind == "turn_context" {
+            model = first(text(p,"model"),model)
+            project = first(text(p,"cwd"),project)
+            provider = first(text(p,"model_provider"),provider)
+            ledger = false
+            continue
+        }
+        let event = text(p,"type")
+        if event == "thread_settings_applied" {
+            let tier = text(p.field("thread_settings") ?? p, "service_tier")
+            speed = if tier == "ultrafast" { "Ultrafast" } else if tier == "priority" || tier == "fast" { "Priority" } else { "Standard" }
+            continue
+        }
+        if ms == 0 || model.is_empty() { continue }
+        if kind == "token_usage_record" {
+            let .Some(t) = codex_counts(p,"usage") else { continue }
+            if ms < forked || total(t) == 0 { continue }
+            let response = text(p,"response_id")
+            let id = if response.is_empty() { "$session:$ms:${total(t)}" } else { "response:$response" }
+            let entry = Record { agent: "Codex", session: session.clone(), model: model.clone(), tokens: t, timestamp: ms,
+                id, speed: speed.clone(), project: .Some(project.clone()), source_provider: .Some(provider.clone()) }
+            if response.is_empty() { pending.push(move entry) }
+            else if ids.insert(move response) {
+                flush(mut result, mut pending)
+                result.push(move entry)
+                ledger = true
+            }
+            continue
+        }
+        if event != "token_count" { continue }
+        let info = p.field("info") ?? p
+        let current = codex_counts(info,"total_token_usage")
+        let prior = cumulative
+        if current.is_some() { cumulative = current }
+        let .Some(t) = codex_counts(info,"last_token_usage") else { continue }
+        if ledger || ms < forked || total(t) == 0 { pending.clear(); continue }
+        if (current.is_some() && current == prior) || (current.is_none() && previous == .Some(t)) { continue }
+        let sum: u64 = 0
+        if current is .Some(a) {
+            sum = total(a)
+            if prior is .Some(b) {
+                if delta(a,b) is .Some(diff) {
+                    if diff != t {
+                        let expected = t
+                        for item in pending {
+                            expected.input += item.tokens.input
+                            expected.output += item.tokens.output
+                            expected.read += item.tokens.read
+                            expected.write += item.tokens.write
+                        }
+                        if diff != expected { continue }
+                        flush(mut result, mut pending)
+                    }
+                }
+            }
+        }
+        pending.clear()
+        previous = .Some(t)
+        result.push(Record { agent: "Codex", session: session.clone(), model: model.clone(), tokens: t, timestamp: ms,
+            id: "$session:$ms:${total(t)}:$sum", speed: speed.clone(), project: .Some(project.clone()), source_provider: .Some(provider.clone()) })
+    }
+    flush(mut result, mut pending)
+    result
+}

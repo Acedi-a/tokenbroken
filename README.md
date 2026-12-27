@@ -2,6 +2,17 @@
 
 Tokenbroken es un visor de escritorio para consultar **cuántos tokens consumen tus agentes de código y cuál es su coste equivalente de API**. Lee el historial que ya tienes en el equipo, sin cuenta, conexión de red ni servicio en segundo plano. Está hecho con Rust y FLTK para Linux (Wayland y X11).
 
+## Versión independiente en Blood
+
+Esta rama también incluye [Tokenbroken Blood](blood/README.md), con GTK4, Libadwaita, Cairo y un índice SQLite propio. Puedes instalar ambas versiones en paralelo. Desde la raíz del proyecto ejecuta estos comandos para compilar e iniciar la versión Blood en Linux.
+
+```sh
+./blood/install.sh
+~/.local/bin/tokenbroken-blood
+```
+
+El comando `~/.local/bin/tokenbroken-blood --summary` imprime el resumen sin abrir la interfaz. Las instrucciones que siguen corresponden a la implementación Rust.
+
 ## Qué puedes consultar
 
 - **Consumo y coste** por agente, proveedor, modelo, proyecto y periodo, con desglose por modelo o por día.

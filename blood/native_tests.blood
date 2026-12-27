@@ -6,3 +6,8 @@ test "barras relativas al agente de mayor consumo" {
     assert bar(1, 10000) == "━"
     assert bar(45, 90).len() * 2 == bar(90, 90).len()
 }
+
+test "las fechas opcionales se validan antes de aplicar el intervalo" {
+    assert valid_date("") && valid_date("2024-02-29")
+    assert !valid_date("2023-02-29") && !valid_date("2023/06/20")
+}
