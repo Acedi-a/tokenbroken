@@ -2,5 +2,9 @@ Package {
     name: "tokenbroken"
     version: "0.1.0"
     entry: "tokenbroken.main"
-    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+        Dep { name: "native", source: .Git { url: "https://github.com/lassejlv/blood-native.git", rev: "7788894d4b8d87724ad89a0b57d588ce079b9c72" }, allow_ffi: true }
+    ]
 }

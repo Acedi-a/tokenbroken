@@ -1,0 +1,8 @@
+namespace tokenbroken.gui
+
+test "barras relativas al agente de mayor consumo" {
+    assert bar(0, 0) == ""
+    assert bar(0, 90) == ""
+    assert bar(1, 10000) == "━"
+    assert bar(45, 90).len() * 2 == bar(90, 90).len()
+}

@@ -38,3 +38,15 @@ blood build -o tokenbroken
 ```
 
 La consulta produce una línea JSON por archivo del índice v1. El proceso captura toda la salida de SQLite en memoria. La medición del binario incluye el proceso sqlite3, la decodificación, la eliminación de duplicados y el resumen. Todavía faltan la lectura directa de historiales, la actualización del índice, las tarifas y los filtros.
+
+## Panel alternativo con Blood Native y GTK4
+
+Esta variante Linux usa GTK4 y Libadwaita 1.5 o posterior. Usa el mismo índice, ordenamiento y cálculo de totales que el panel WGPU. Las barras se construyen con caracteres de texto. Desde `blood/` ejecuta los siguientes comandos.
+
+```sh
+mkdir -p .blood
+blood build tokenbroken.gtk.main -o .blood/native
+./run-native.sh
+```
+
+El lanzador selecciona Cairo y ajusta dos opciones de glibc solo para ese proceso. `MALLOC_MMAP_THRESHOLD_=131072` favorece asignaciones independientes para bloques grandes y `MALLOC_TRIM_THRESHOLD_=0` favorece devolver memoria libre al sistema. Estos ajustes pueden aumentar el trabajo del asignador. Para probar las opciones predeterminadas ejecuta `./.blood/native` directamente. Para aislar el efecto de Cairo usa `GSK_RENDERER=cairo ./.blood/native`. Los tres comandos aceptan una ruta opcional al índice SQLite.

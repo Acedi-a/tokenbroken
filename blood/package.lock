@@ -33,6 +33,14 @@ Lock {
       path: "pkg/motion"
     }
     LockedDep {
+      name: "native"
+      url: "https://github.com/lassejlv/blood-native.git"
+      version: "0.1.0"
+      commit: "7788894d4b8d87724ad89a0b57d588ce079b9c72"
+      hash: "blake3:a3f82f7fad2c8d75fc424f257533cd8f6690bd333bd57e17e0a7d68a1d90ff2a"
+      allow_ffi: true
+    }
+    LockedDep {
       name: "ui"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

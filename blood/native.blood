@@ -1,0 +1,55 @@
+namespace tokenbroken.gui
+
+priv fn bar(amount: u64, peak: u64) -> str {
+    if amount == 0 || peak == 0 { return "" }
+    let units = std.num.max(1, (32.0 * amount.to_f64() / peak.to_f64() + 0.5).to_u64())
+    let text = ""
+    for _ in 0..units { text.push("━") }
+    text
+}
+
+priv fn native_view(state: State, mut v: native.View<Msg>) {
+    let tokens = state.metric == .Tokens
+    let total = if tokens { state.report.tokens } else { state.report.sessions }
+    let unit = if tokens { "tokens" } else { "sesiones" }
+    let other = if tokens { "${grouped(state.report.sessions)} sesiones" } else { "${grouped(state.report.tokens)} tokens" }
+    v.column_with(native.Stack { spacing: 6, padding: 8 }) { mut v =>
+        v.label_with("${grouped(total)} $unit", .Title)
+        v.label_with("$other  ·  ${state.report.rows.len()} agentes", .Secondary)
+    }
+    v.row { mut v =>
+        v.button_with("Tokens", native.Button { role: if tokens { .Primary } else { .Normal } }, .Tokens)
+        v.button_with("Sesiones", native.Button { role: if tokens { .Normal } else { .Primary } }, .Sessions)
+        v.spacer()
+        v.label_with("Todo el historial", .Secondary)
+    }
+    if state.report.rows.is_empty() { v.label("El índice todavía no contiene registros.") }
+    v.list { mut v =>
+        for row in state.report.rows {
+            let amount = value(row, state.metric)
+            let peak = value(state.report.rows[0], state.metric)
+            let share = if total == 0 { 0 } else { (1000.0 * amount.to_f64() / total.to_f64() + 0.5).to_u64() }
+            v.key(row.agent)
+            v.column_with(native.Stack { spacing: 2, padding: 8 }) { mut v =>
+                v.row { mut v =>
+                    v.label(label(row.agent))
+                    v.spacer()
+                    v.label(grouped(amount))
+                    v.label_with("${share / 10},${share % 10} %", .Secondary)
+                }
+                v.label_with(bar(amount, peak), .Secondary)
+            }
+        }
+    }
+}
+
+priv fn native_update(mut state: State, move msg: Msg, mut _commands: native.Commands<Msg>) {
+    state.metric = msg
+    rank(mut state)
+}
+
+pub fn open_native(move report: tokenbroken.Report) -> u8 needs { native.Platform } {
+    let state = State { report: move report }
+    rank(mut state)
+    native.run(native.Window { title: "Tokenbroken · Native", width: 760, height: 710 }, move state, native_view, native_update)
+}
