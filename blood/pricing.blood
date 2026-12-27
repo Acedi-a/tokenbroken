@@ -1,0 +1,199 @@
+namespace tokenbroken
+
+@derive(std.Json)
+priv struct Rates {
+    base: Vec<f64>,
+    priority: Option<Vec<f64>> = .None,
+    ultrafast: Option<Vec<f64>> = .None,
+}
+
+priv struct Tier { threshold: u64, rates: Rates }
+priv struct Rate { standard: Rates, tiers: Vec<Tier> = [] }
+priv struct Catalog { models: Map<str, Rate> = Map.new() }
+
+priv fn catalog(data: str) -> Catalog fails { std.json.Bad, std.Malformed } {
+    let result = Catalog {}
+    let cursor = std.json.Cursor.new(data)
+    while cursor.next_field()? is .Some(field) {
+        let key = std.text.from_utf8_slice(field.key_raw)?
+        let rate = Rate { standard: field.value.decode<Rates>()? }
+        if field.value.opt_field("context")? is .Some(ctx) {
+            let list = ctx
+            while list.next_elem()? is .Some(pair) {
+                rate.tiers.push(Tier { threshold: pair.index(0)?.as_u64()?, rates: pair.index(1)?.decode<Rates>()? })
+            }
+        }
+        result.models.insert(move key, move rate)
+    }
+    result
+}
+
+priv fn charge(t: Tokens, rates: Vec<f64>) -> Option<f64> {
+    if rates.len() != 4 { return .None }
+    .Some(t.input.to_f64() * rates[0] + t.output.to_f64() * rates[1] + t.read.to_f64() * rates[2] + t.write.to_f64() * rates[3])
+}
+
+priv fn priced(t: Tokens, speed: str, rates: Rates) -> Option<f64> {
+    if speed == "Priority" {
+        if rates.priority is .Some(p) { return charge(t, p) }
+        return .None
+    }
+    if speed == "Ultrafast" {
+        if rates.ultrafast is .Some(p) { return charge(t, p) }
+        return .None
+    }
+    charge(t, rates.base)
+}
+
+priv fn cost_at(t: Tokens, speed: str, hermes: bool, rate: Rate) -> Option<f64> {
+    let input = if hermes { 0 } else { t.input + t.read + t.write }
+    for tier in rate.tiers {
+        if input > tier.threshold {
+            if priced(t, speed, tier.rates) is .Some(p) { return .Some(p) }
+            if priced(t, speed, rate.standard) is .Some(p) { return .Some(p) }
+            return charge(t, tier.rates.base)
+        }
+    }
+    if priced(t, speed, rate.standard) is .Some(p) { return .Some(p) }
+    charge(t, rate.standard.base)
+}
+
+priv fn known_model(id: u64) -> str {
+    match id {
+        246 => "gemini-2.5-pro"
+        312 => "gemini-2.5-flash"
+        313 => "gemini-2.5-flash-thinking"
+        329 => "gemini-2.5-flash-thinking"
+        330 => "gemini-2.5-flash-lite"
+        281 => "claude-sonnet-4"
+        282 => "claude-sonnet-4"
+        290 => "claude-opus-4"
+        291 => "claude-opus-4"
+        333 => "claude-sonnet-4-5"
+        334 => "claude-sonnet-4-5"
+        340 => "claude-haiku-4-5"
+        341 => "claude-haiku-4-5"
+        342 => "gpt-oss-120b-medium"
+        1026 => "claude-opus-4-6"
+        1035 => "claude-sonnet-4-6"
+        1016 => "gemini-3.1-pro"
+        1036 => "gemini-3.1-pro"
+        1037 => "gemini-3.1-pro"
+        1018 => "gemini-3-flash-preview"
+        1047 => "gemini-3-flash-preview"
+        1084 => "gemini-3-flash-preview"
+        1020 => "gemini-3.5-flash"
+        1132 => "gemini-3.5-flash"
+        1133 => "gemini-3.5-flash"
+        1187 => "gemini-3.5-flash"
+        1021 => "gemini-3.1-flash-image"
+        1050 => "gemini-3.1-flash-lite"
+        1071 => "gemini-3.6-flash"
+        1072 => "gemini-3.6-flash"
+        1073 => "gemini-3.6-flash"
+        1196 => "gemini-3.6-flash"
+        1266 => "gemini-3.6-flash"
+        1298 => "gemini-3.7-flash"
+        1299 => "gemini-3.7-flash"
+        1300 => "gemini-3.7-flash"
+        1301 => "gemini-3.7-flash"
+        1318 => "gemini-3.8-flash"
+        1319 => "gemini-3.8-flash"
+        1320 => "gemini-3.8-flash"
+        1321 => "gemini-3.8-flash"
+        1322 => "gemini-3.8-flash"
+        1402 => "claude-opus-5-5"
+        1417 => "gemini-4-argon"
+        1418 => "gemini-4-argon"
+        1419 => "gemini-4-argon"
+        1427 => "gemini-4-carbon"
+        1437 => "gemini-4-carbon"
+        1667 => "gemini-4-carbon"
+        1525 => "gemini-4-hydrogen"
+        1526 => "gemini-4-hydrogen"
+        1527 => "gemini-4-hydrogen"
+        1669 => "gemini-4-hydrogen"
+        1532 => "gemini-4-neon"
+        1533 => "gemini-4-neon"
+        1537 => "gemini-4-neon"
+        _ => ""
+    }
+}
+
+priv fn strip_effort(model: str, anti: bool) -> str {
+    let suffixes: Vec<str> = ["-extra-low", "-high", "-medium", "-low", "-tiered", "-orchestrator"]
+    if anti {
+        for suffix in ["-control", "-thinking", "-agent", "-trial", "-n", "-r"] { suffixes.push(suffix.clone()) }
+    }
+    for suffix in suffixes {
+        if model.ends_with(suffix) { return model[0..model.len()-suffix.len()].clone() }
+    }
+    model.clone()
+}
+
+priv fn anti_key(model: str) -> str {
+    let names: Vec<str> = ["gemini-3-flash-a", "gemini-3-flash-b", "gemini-3-flash-agent", "gemini-3-flash-agent-a", "gemini-3-flash-agent-b"]
+    if names.contains(model) {
+        return "gemini-3.5-flash"
+    }
+    match model {
+        "gemini-3.7-flash-safety-le" => return "gemini-3.7-flash"
+        "gemini-pro-orchestrator-neon" => return "gemini-4-neon"
+        "gemini-pro-orchestrator-g1-pro" => return "gemini-4-argon"
+        "gemini-pro-orchestrator" => return "gemini-4-carbon"
+        _ => {}
+    }
+    let base = strip_effort(model, true)
+    if base == "gemini-3-flash" || base == "gemini-3.1-pro" { return "$base-preview" }
+    if base.starts_with("claude-") {
+        let parts = base.split("-")
+        if parts.len() >= 3 && !parts[1].is_empty() && parts[1].byte(0) >= 48 && parts[1].byte(0) <= 57 {
+            for family in ["opus", "sonnet", "haiku"] {
+                if parts[2].starts_with(family) {
+                    let offset = 8 + parts[1].len() + family.len()
+                    return "claude-$family-${parts[1]}${base[offset..base.len()]}".replace(".", "-")
+                }
+            }
+        }
+        return base.replace(".", "-")
+    }
+    base
+}
+
+priv fn last_part(key: str) -> str {
+    let parts = key.split("/")
+    parts[parts.len()-1].clone()
+}
+
+priv fn lookup(c: Catalog, raw: str) -> str {
+    let key = raw.split("[")[0].trim()
+    let model = last_part(key)
+    let names: Vec<str> = ["", "<synthetic>", "synthetic", "opus", "sonnet", "haiku", "fable"]
+    if names.contains(model) { return "" }
+    if c.models.contains(key) { return key }
+    let alias = match key {
+        "z-ai/glm-5.2" => "zai/glm-5.2"
+        "minimaxai/minimax-m3" => "minimax/minimax-m3"
+        "tokenharbor/glm-5.3-flash" => "opencode_go/glm-5.3-flash"
+        "deepseek-ai/deepseek-v4-pro-0813" => "deepinfra/$key"
+        "deepseek-ai/deepseek-v4-flash-0731" => "deepinfra/$key"
+        "deepseek-ai/deepseek-v4.1-flash" => "deepinfra/$key"
+        "moonshotai/kimi-k3" => "deepinfra/$key"
+        "gpt-oss-120b" => "deepinfra/openai/gpt-oss-120b"
+        _ => ""
+    }
+    if c.models.contains(alias) { return alias }
+    if c.models.contains(model) { return model }
+    ""
+}
+
+priv fn rate_key(c: Catalog, agent: str, model: str) -> str {
+    let key = std.text.ascii_lower_str(model.trim())
+    if agent == "Antigravity" || key.starts_with("antigravity-acp/") {
+        let found = lookup(c, anti_key(last_part(key)))
+        if !found.is_empty() { return found }
+    }
+    let found = lookup(c, key)
+    if !found.is_empty() { return found }
+    lookup(c, strip_effort(key, false))
+}

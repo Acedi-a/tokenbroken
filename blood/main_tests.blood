@@ -1,9 +1,9 @@
 namespace tokenbroken
 
-priv fn summarize(data: str) -> str fails { std.json.Bad } { render(aggregate(data)?) }
+priv fn summarize(data: str) -> str fails { std.json.Bad } { render(filter_report(history(data, Catalog {})?, Filters {})) }
 test "suma las cuatro categorías de tokens" {
     let row = r#"[{"agent":"Pi","session":"s","id":"x","tokens":{"input":1,"read":2,"write":3,"output":4},"model":"demo"}]"#
-    assert summarize(row)? == "10 tokens · 1 sesión\nPi · 10 tokens · 1 sesión\n"
+    assert summarize(row)? == "10 tokens · 1 sesión · Sin tarifa\nPi · 10 tokens · 1 sesión · Sin tarifa\n"
 }
 
 test "los alias unen grupos y conservan el máximo por categoría" {
@@ -12,17 +12,17 @@ test "los alias unen grupos y conservan el máximo por categoría" {
         {"agent":"Pi","session":"s","id":"b","tokens":{"input":1,"read":0,"write":0,"output":8}},
         {"agent":"Pi","session":"s","id":"a","aliases":["b"],"tokens":{"input":2,"read":2,"write":0,"output":1}}
     ]"#
-    assert summarize(rows.replace("\n", ""))?.starts_with("19 tokens · 1 sesión\n")
+    assert summarize(rows.replace("\n", ""))?.starts_with("19 tokens · 1 sesión · Sin tarifa\n")
 }
 
 test "el mismo identificador en dos agentes cuenta dos veces" {
     let row = r#"[{"agent":"Pi","session":"s","id":"x","tokens":{"input":1,"read":0,"write":0,"output":0}}]"#
     let other = row.replace("Pi", "Codex")
-    assert summarize("$row\n$row\n$other")?.starts_with("2 tokens · 2 sesiones\n")
+    assert summarize("$row\n$row\n$other")?.starts_with("2 tokens · 2 sesiones · Sin tarifa\n")
 }
 
 test "índice vacío" {
-    assert summarize("[]\n")? == "0 tokens · 0 sesiones\n"
+    assert summarize("[]\n")? == "0 tokens · 0 sesiones · Sin tarifa\n"
 }
 
 test "rechaza datos incompletos" {

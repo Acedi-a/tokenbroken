@@ -1,0 +1,115 @@
+namespace tokenbroken
+
+@derive(Copy)
+pub struct Cost {
+    pub dollars: f64 = 0.0,
+    pub reported: u64 = 0,
+    pub estimated: u64 = 0,
+    pub missing: u64 = 0,
+}
+
+priv fn add(mut sum: Cost, cost: Cost) {
+    sum.dollars += cost.dollars
+    sum.reported += cost.reported
+    sum.estimated += cost.estimated
+    sum.missing += cost.missing
+}
+
+pub fn price_label(cost: Cost) -> str {
+    if cost.reported + cost.estimated == 0 { return "Sin tarifa" }
+    let cents = (cost.dollars * 100.0 + 0.5).to_u64()
+    let source = if cost.missing > 0 { "Parcial" } else if cost.estimated == 0 { "Registrado" } else if cost.reported == 0 { "Estimado" } else { "Mixto" }
+    "${cents / 100},${cents / 10 % 10}${cents % 10} US$$ · $source"
+}
+
+priv fn price(item: Entry, rates: Catalog) -> Cost {
+    if item.reported is .Some(x) { return Cost { dollars: x, reported: 1 } }
+    if item.estimated is .Some(x) { return Cost { dollars: x, estimated: 1 } }
+    let key = rate_key(rates, item.agent, item.model)
+    if rates.models.get_view(key) is .Some(rate) {
+        if cost_at(item.tokens, item.speed, item.agent == "Hermes", rate) is .Some(x) {
+            return Cost { dollars: x, estimated: 1 }
+        }
+    }
+    Cost { missing: 1 }
+}
+
+priv struct Usage {
+    agent: str, model: str, session: str, search: str, tokens: u64, cost: Cost,
+}
+pub struct History { priv items: Vec<Usage> = [] }
+
+priv fn named(model: str) -> bool {
+    model.starts_with("gemini-") || model.starts_with("claude-") || model.starts_with("gpt-")
+}
+
+priv fn history(data: str, rates: Catalog) -> History fails { std.json.Bad } {
+    let records: Vec<Record> = []
+    let names = Map.new<u64, str>()
+    for line in data.lines() {
+        if line.is_empty() { continue }
+        let rows = std.json.decode<Vec<Record>>(line)?
+        for row in rows {
+            if row.agent == "Antigravity" && named(row.model) {
+                if row.model_id is .Some(id) {
+                    let previous = names.lookup(id) ?? row.model
+                    names.insert(id, if previous == row.model { previous } else { "" })
+                }
+            }
+            records.push(row.clone())
+        }
+    }
+    let index = Index {}
+    for row in mut records {
+        if row.agent == "Antigravity" && !named(row.model) {
+            if row.model_id is .Some(id) {
+                let model = names.lookup(id) ?? known_model(id)
+                if !model.is_empty() { row.model = move model }
+                if row.model.is_empty() { row.model = "antigravity-model-$id" }
+            }
+            if row.model.is_empty() { row.model = "Desconocido" }
+        }
+        insert(mut index, row)
+    }
+    let output = History {}
+    for i in 0..index.entries.len() {
+        let item = index.entries[i]
+        if item.parent != i { continue }
+        let t = item.tokens
+        let search = std.text.lower("${item.agent} ${item.model} ${item.project}")
+        output.items.push(Usage { agent: item.agent.clone(), model: item.model.clone(),
+            session: "${item.agent}:${item.session}", search, tokens: t.input + t.read + t.write + t.output,
+            cost: price(item, rates) })
+    }
+    output
+}
+
+pub struct Filters { pub query: str = "", pub by_model: bool = false, pub missing: bool = false }
+
+pub fn filter_report(data: History, filters: Filters) -> Report {
+    let needle = std.text.lower(filters.query.trim())
+    let ids = Map.new<str, u64>()
+    let rows: Vec<AgentRow> = []
+    let all = Set.new<str>()
+    let groups = Set.new<str>()
+    let total: u64 = 0
+    let cost = Cost {}
+    for item in data.items {
+        if filters.missing && item.cost.missing == 0 { continue }
+        if !needle.is_empty() && !item.search.contains(needle) { continue }
+        let key = if filters.by_model { item.model } else { item.agent }
+        let slot = ids.lookup(key) ?? rows.len()
+        if slot == rows.len() {
+            ids.insert(key.clone(), slot)
+            rows.push(AgentRow { agent: key.clone(), tokens: 0, sessions: 0 })
+        }
+        total += item.tokens
+        add(mut cost, item.cost)
+        rows[slot].tokens += item.tokens
+        add(mut rows[slot].cost, item.cost)
+        let _ = all.insert(item.session.clone())
+        if groups.insert("$slot:${item.session}") { rows[slot].sessions += 1 }
+    }
+    rows.sort_by { a, b => a.agent.cmp(b.agent) }
+    Report { tokens: total, sessions: all.len(), rows, cost }
+}

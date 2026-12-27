@@ -8,48 +8,141 @@ priv fn bar(amount: u64, peak: u64) -> str {
     text
 }
 
-priv fn native_view(state: State, mut v: native.View<Msg>) {
-    let tokens = state.metric == .Tokens
-    let total = if tokens { state.report.tokens } else { state.report.sessions }
-    let unit = if tokens { "tokens" } else { "sesiones" }
-    let other = if tokens { "${grouped(state.report.sessions)} sesiones" } else { "${grouped(state.report.tokens)} tokens" }
-    v.column_with(native.Stack { spacing: 6, padding: 8 }) { mut v =>
-        v.label_with("${grouped(total)} $unit", .Title)
-        v.label_with("$other  ·  ${state.report.rows.len()} agentes", .Secondary)
+@derive(Copy, Eq)
+priv enum Metric { Tokens, Sessions, Cost }
+priv enum Action { Sort(Metric), Search(str), Models(bool), Unknown(bool), Clear, Export, Save(str), Reload }
+priv struct Panel {
+    history: tokenbroken.History,
+    report: tokenbroken.Report,
+    filters: tokenbroken.Filters = tokenbroken.Filters {},
+    metric: Metric = .Tokens,
+}
+
+priv fn quantity(tokens: u64, sessions: u64, cost: tokenbroken.Cost, metric: Metric) -> u64 {
+    match metric {
+        .Tokens => tokens
+        .Sessions => sessions
+        .Cost => (cost.dollars * 1000000.0 + 0.5).to_u64()
+    }
+}
+
+priv fn amount(row: tokenbroken.AgentRow, metric: Metric) -> u64 {
+    quantity(row.tokens, row.sessions, row.cost, metric)
+}
+
+priv fn sort_rows(mut panel: Panel) {
+    let metric = panel.metric
+    panel.report.rows.sort_by { a, b => amount(b, metric).cmp(amount(a, metric)) }
+}
+
+priv fn apply(mut panel: Panel, move msg: Action, mut commands: native.Commands<Action>)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    match move msg {
+        .Export => {
+            commands.save_as(.Save, "tokenbroken.csv", ["csv"])
+            return
+        }
+        .Save(path) => {
+            save_csv(path, panel.report, panel.filters.by_model) catch {
+                std.sys.IoError { .. } => commands.alert("No se pudo guardar el CSV", path, .Error)
+            }
+            return
+        }
+        .Reload => {
+            let .Some(data) = tokenbroken.load_history(std.sys.Env.arg(0)) else {
+                commands.alert("No se pudo leer el índice", "Se mantienen los datos anteriores.", .Error)
+                return
+            }
+            panel.history = move data
+        }
+        .Sort(metric) => {
+            panel.metric = metric
+            sort_rows(mut panel)
+            return
+        }
+        .Search(text) => panel.filters.query = move text
+        .Models(enabled) => panel.filters.by_model = enabled
+        .Unknown(enabled) => panel.filters.missing = enabled
+        .Clear => panel.filters = tokenbroken.Filters {}
+    }
+    panel.report = tokenbroken.filter_report(panel.history, panel.filters)
+    sort_rows(mut panel)
+}
+
+priv fn tab(mut v: native.View<Action>, title: str, metric: Metric, active: Metric) {
+    v.button_with(title, native.Button { role: if active == metric { .Primary } else { .Normal } }, .Sort(metric))
+}
+
+priv fn native_view(state: Panel, mut v: native.View<Action>) {
+    let r = state.report
+    let metric = state.metric
+    let total = quantity(r.tokens, r.sessions, r.cost, metric)
+    let cost = tokenbroken.price_label(r.cost)
+    let headline = match metric {
+        .Cost => cost.clone()
+        .Tokens => "${grouped(r.tokens)} tokens"
+        .Sessions => "${grouped(r.sessions)} sesiones"
+    }
+    let secondary = match metric {
+        .Tokens => "${grouped(r.sessions)} sesiones  ·  $cost"
+        .Sessions => "${grouped(r.tokens)} tokens  ·  $cost"
+        .Cost => "${grouped(r.tokens)} tokens  ·  ${grouped(r.sessions)} sesiones"
+    }
+    v.column_with(native.Stack { spacing: 5, padding: 6 }) { mut v =>
+        v.label_with(headline, .Title)
+        v.label_with(secondary, .Secondary)
     }
     v.row { mut v =>
-        v.button_with("Tokens", native.Button { role: if tokens { .Primary } else { .Normal } }, .Tokens)
-        v.button_with("Sesiones", native.Button { role: if tokens { .Normal } else { .Primary } }, .Sessions)
+        tab(mut v, "Tokens", .Tokens, metric)
+        tab(mut v, "Sesiones", .Sessions, metric)
+        tab(mut v, "Coste", .Cost, metric)
         v.spacer()
-        v.label_with("Todo el historial", .Secondary)
+        v.checkbox("Por modelo", state.filters.by_model) { on => .Models(on) }
+        v.checkbox("Sin tarifa", state.filters.missing) { on => .Unknown(on) }
     }
-    if state.report.rows.is_empty() { v.label("El índice todavía no contiene registros.") }
+    v.row { mut v =>
+        v.key("search")
+        v.text_field(state.filters.query, native.TextField { placeholder: "Buscar agente, modelo o proyecto" }) { move text => .Search(move text) }
+        v.button("Limpiar", .Clear)
+    }
+    v.row { mut v =>
+        v.button("Recargar índice", .Reload)
+        v.spacer()
+        v.button_with("Exportar CSV", native.Button { enabled: !r.rows.is_empty() }, .Export)
+    }
+    if r.rows.is_empty() { v.label("No hay registros para estos filtros.") }
+    if state.filters.by_model && metric == .Sessions {
+        v.label_with("Una sesión puede incluir varios modelos.", .Secondary)
+    }
     v.list { mut v =>
-        for row in state.report.rows {
-            let amount = value(row, state.metric)
-            let peak = value(state.report.rows[0], state.metric)
-            let share = if total == 0 { 0 } else { (1000.0 * amount.to_f64() / total.to_f64() + 0.5).to_u64() }
-            v.key(row.agent)
-            v.column_with(native.Stack { spacing: 2, padding: 8 }) { mut v =>
+        for row in r.rows {
+            let n = amount(row, metric)
+            let peak = amount(r.rows[0], metric)
+            let share = if total == 0 { 0 } else { (1000.0 * n.to_f64() / total.to_f64() + 0.5).to_u64() }
+            let price = tokenbroken.price_label(row.cost)
+            v.key("group:${row.agent}")
+            v.column_with(native.Stack { spacing: 2, padding: 6 }) { mut v =>
                 v.row { mut v =>
-                    v.label(label(row.agent))
+                    v.label(if state.filters.by_model { row.agent } else { label(row.agent) })
                     v.spacer()
-                    v.label(grouped(amount))
-                    v.label_with("${share / 10},${share % 10} %", .Secondary)
+                    v.label(if metric == .Cost { price } else { grouped(n) })
+                    if total > 0 { v.label_with("${share / 10},${share % 10} %", .Secondary) }
                 }
-                v.label_with(bar(amount, peak), .Secondary)
+                v.row { mut v =>
+                    v.label_with(bar(n, peak), .Secondary)
+                    v.spacer()
+                    v.label_with(if metric == .Cost { "${grouped(row.tokens)} tokens" } else { price }, .Secondary)
+                }
             }
         }
     }
 }
 
-priv fn native_update(mut state: State, move msg: Msg, mut _commands: native.Commands<Msg>) {
-    state.metric = msg
-    rank(mut state)
-}
-
-pub fn open_native(move report: tokenbroken.Report) -> u8 needs { native.Platform } {
-    let state = State { report: move report }
-    rank(mut state)
-    native.run(native.Window { title: "Tokenbroken · Native", width: 760, height: 710 }, move state, native_view, native_update)
+pub fn open_native(move history: tokenbroken.History) -> u8 needs { native.Platform, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let report = tokenbroken.filter_report(history, tokenbroken.Filters {})
+    let state = Panel { history: move history, report: move report }
+    sort_rows(mut state)
+    native.run(native.Window { title: "Tokenbroken · Native", width: 820, height: 800 }, move state, native_view) { mut panel, move msg, mut commands =>
+        apply(mut panel, move msg, mut commands)
+    }
 }

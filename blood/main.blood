@@ -14,6 +14,12 @@ priv struct Record {
     session: str,
     id: str,
     tokens: Tokens,
+    model: str = "Desconocido",
+    model_id: Option<u64> = .None,
+    speed: str = "Standard",
+    project: Option<str> = .None,
+    reported: Option<f64> = .None,
+    estimated: Option<f64> = .None,
     aliases: Vec<str> = [],
 }
 
@@ -21,6 +27,11 @@ priv struct Entry {
     agent: str,
     session: str,
     tokens: Tokens,
+    model: str,
+    speed: str,
+    project: str,
+    reported: Option<f64>,
+    estimated: Option<f64>,
     parent: u64,
 }
 
@@ -29,11 +40,20 @@ priv struct Index {
     entries: Vec<Entry> = [],
 }
 
-priv fn merge(mut a: Tokens, b: Tokens) {
+priv fn merge(mut entry: Entry, other: Entry) {
+    if (entry.model.starts_with("antigravity-model-") || entry.model == "Desconocido") && other.model != "Desconocido" {
+        entry.model = other.model.clone()
+    }
+    if entry.project.is_empty() { entry.project = other.project.clone() }
+    if entry.reported.is_none() { entry.reported = other.reported }
+    if entry.estimated.is_none() { entry.estimated = other.estimated }
+    let a = entry.tokens
+    let b = other.tokens
     a.input = std.num.max(a.input, b.input)
     a.read = std.num.max(a.read, b.read)
     a.write = std.num.max(a.write, b.write)
     a.output = std.num.max(a.output, b.output)
+    entry.tokens = a
 }
 
 // An alias can join two previously independent groups of requests.
@@ -53,18 +73,21 @@ priv fn insert(mut index: Index, record: Record) {
             if slot == next {
                 slot = root
             } else if slot != root {
-                let other = index.entries[root].tokens
-                merge(mut index.entries[slot].tokens, other)
+                let other = index.entries[root].clone()
+                merge(mut index.entries[slot], other)
                 index.entries[root].parent = slot
             }
         }
         keys.push(move key)
     }
+    let session = if record.session.is_empty() { record.id.clone() } else { record.session.clone() }
+    let item = Entry { agent: record.agent.clone(), session, tokens: record.tokens, parent: slot,
+        model: record.model.clone(), speed: record.speed.clone(), project: record.project.clone() ?? "",
+        reported: record.reported, estimated: record.estimated }
     if slot == next {
-        let session = if record.session.is_empty() { record.id.clone() } else { record.session.clone() }
-        index.entries.push(Entry { agent: record.agent.clone(), session, tokens: record.tokens, parent: slot })
+        index.entries.push(move item)
     } else {
-        merge(mut index.entries[slot].tokens, record.tokens)
+        merge(mut index.entries[slot], item)
     }
     for key in keys { index.ids.insert(key.clone(), slot) }
 }
@@ -77,55 +100,25 @@ pub struct AgentRow {
     pub agent: str,
     pub tokens: u64,
     pub sessions: u64,
+    pub cost: Cost = Cost {},
 }
 
 pub struct Report {
     pub tokens: u64,
     pub sessions: u64,
+    pub cost: Cost = Cost {},
     pub rows: Vec<AgentRow>,
 }
 
-priv fn aggregate(data: str) -> Report fails { std.json.Bad } {
-    let index = Index {}
-    for line in data.lines() {
-        if line.is_empty() { continue }
-        let rows = std.json.decode<Vec<Record>>(line)?
-        for row in rows { insert(mut index, row) }
-    }
-    let agents: Vec<str> = []
-    for entry in index.entries {
-        if !agents.contains(entry.agent) { agents.push(entry.agent.clone()) }
-    }
-    agents.sort()
-    let total: u64 = 0
-    let count: u64 = 0
-    let rows: Vec<AgentRow> = []
-    for agent in agents {
-        let sessions = Set.new<str>()
-        let sum: u64 = 0
-        for i in 0..index.entries.len() {
-            let entry = index.entries[i]
-            if entry.parent != i || entry.agent != agent { continue }
-            let t = entry.tokens
-            sum += t.input + t.read + t.write + t.output
-            let _ = sessions.insert(entry.session.clone())
-        }
-        total += sum
-        count += sessions.len()
-        rows.push(AgentRow { agent: agent.clone(), tokens: sum, sessions: sessions.len() })
-    }
-    Report { tokens: total, sessions: count, rows }
-}
-
 priv fn render(report: Report) -> str {
-    let detail = "${report.tokens} tokens · ${session_label(report.sessions)}\n"
+    let detail = "${report.tokens} tokens · ${session_label(report.sessions)} · ${price_label(report.cost)}\n"
     for row in report.rows {
-        detail.push("${row.agent} · ${row.tokens} tokens · ${session_label(row.sessions)}\n")
+        detail.push("${row.agent} · ${row.tokens} tokens · ${session_label(row.sessions)} · ${price_label(row.cost)}\n")
     }
     detail
 }
 
-pub fn load_report(custom: Option<str>) -> Option<Report> needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+pub fn load_history(custom: Option<str>) -> Option<History> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let home = std.sys.Env.var("HOME") ?? "."
     let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? "$home/.cache"
     let path = custom ?? "$cache/tokenbroken/history-v1.sqlite"
@@ -140,11 +133,28 @@ pub fn load_report(custom: Option<str>) -> Option<Report> needs { std.sys.Env, s
         std.sys.Stdio.eprintln("No se pudo leer $path. Comprueba sqlite3 y genera el índice con Tokenbroken Rust.")
         return .None
     }
-    let .Ok(report) = try aggregate(result.stdout) else {
+    let default_rates = if std.sys.Fs.exists("assets/rates.json") ?? false { "assets/rates.json" } else { "../assets/rates.json" }
+    let rates = std.sys.Env.var("TOKENBROKEN_RATES") ?? default_rates
+    let text: Option<str> = try std.sys.Fs.read_text(rates)
+    let .Some(data) = text else {
+        std.sys.Stdio.eprintln("No se pudo leer el catálogo de tarifas en $rates.")
+        return .None
+    }
+    let parsed: Option<Catalog> = try catalog(data)
+    let .Some(pricing) = parsed else {
+        std.sys.Stdio.eprintln("Catálogo de tarifas incompatible.")
+        return .None
+    }
+    let .Ok(report) = try history(result.stdout, pricing) else {
         std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
         return .None
     }
     .Some(move report)
+}
+
+pub fn load_report(custom: Option<str>) -> Option<Report> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let .Some(items) = load_history(custom) else { return .None }
+    .Some(filter_report(items, Filters {}))
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
