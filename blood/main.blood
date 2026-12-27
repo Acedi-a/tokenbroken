@@ -1,0 +1,136 @@
+namespace tokenbroken
+
+@derive(std.Json, Copy)
+priv struct Tokens {
+    input: u64,
+    read: u64,
+    write: u64,
+    output: u64,
+}
+
+@derive(std.Json)
+priv struct Record {
+    agent: str,
+    session: str,
+    id: str,
+    tokens: Tokens,
+    aliases: Vec<str> = [],
+}
+
+priv struct Entry {
+    agent: str,
+    session: str,
+    tokens: Tokens,
+    parent: u64,
+}
+
+priv struct Index {
+    ids: Map<str, u64> = Map.new(),
+    entries: Vec<Entry> = [],
+}
+
+priv fn merge(mut a: Tokens, b: Tokens) {
+    a.input = std.num.max(a.input, b.input)
+    a.read = std.num.max(a.read, b.read)
+    a.write = std.num.max(a.write, b.write)
+    a.output = std.num.max(a.output, b.output)
+}
+
+// An alias can join two previously independent groups of requests.
+priv fn insert(mut index: Index, record: Record) {
+    let keys: Vec<str> = []
+    let next = index.entries.len()
+    let slot = next
+    for i in 0..=record.aliases.len() {
+        let id = if i == 0 { record.id } else { record.aliases[i - 1] }
+        if id.is_empty() { continue }
+        let key = "${record.agent}:$id"
+        if index.ids.lookup(key) is .Some(found) {
+            let root = found
+            while index.entries[root].parent != root {
+                root = index.entries[root].parent
+            }
+            if slot == next {
+                slot = root
+            } else if slot != root {
+                let other = index.entries[root].tokens
+                merge(mut index.entries[slot].tokens, other)
+                index.entries[root].parent = slot
+            }
+        }
+        keys.push(move key)
+    }
+    if slot == next {
+        let session = if record.session.is_empty() { record.id.clone() } else { record.session.clone() }
+        index.entries.push(Entry { agent: record.agent.clone(), session, tokens: record.tokens, parent: slot })
+    } else {
+        merge(mut index.entries[slot].tokens, record.tokens)
+    }
+    for key in keys { index.ids.insert(key.clone(), slot) }
+}
+
+priv fn session_label(n: u64) -> str {
+    if n == 1 { "1 sesión" } else { "$n sesiones" }
+}
+
+priv fn summarize(data: str) -> str fails { std.json.Bad } {
+    let index = Index {}
+    for line in data.lines() {
+        if line.is_empty() { continue }
+        let rows = std.json.decode<Vec<Record>>(line)?
+        for row in rows { insert(mut index, row) }
+    }
+    let agents: Vec<str> = []
+    for entry in index.entries {
+        if !agents.contains(entry.agent) { agents.push(entry.agent.clone()) }
+    }
+    agents.sort()
+    let total: u64 = 0
+    let count: u64 = 0
+    let detail = ""
+    for agent in agents {
+        let sessions = Set.new<str>()
+        let sum: u64 = 0
+        for i in 0..index.entries.len() {
+            let entry = index.entries[i]
+            if entry.parent != i || entry.agent != agent { continue }
+            let t = entry.tokens
+            sum += t.input + t.read + t.write + t.output
+            let _ = sessions.insert(entry.session.clone())
+        }
+        total += sum
+        count += sessions.len()
+        detail.push("$agent · $sum tokens · ${session_label(sessions.len())}\n")
+    }
+    "$total tokens · ${session_label(count)}\n$detail"
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() > 2 || (args.len() > 0 && args[0] != "--summary") {
+            std.sys.Stdio.eprintln("Uso: tokenbroken --summary [ruta al índice SQLite]")
+            return 2
+        }
+        let home = std.sys.Env.var("HOME") ?? "."
+        let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? "$home/.cache"
+        let path = if args.len() == 2 { args[1].clone() } else { "$cache/tokenbroken/history-v1.sqlite" }
+        if path.is_empty() || path.starts_with("-") {
+            std.sys.Stdio.eprintln("Ruta de índice no válida.")
+            return 2
+        }
+        let cmd = std.sys.command("sqlite3")
+        cmd.args = ["-batch", "-init", "/dev/null", "-readonly", path.clone(), "SELECT CAST(usage AS TEXT) FROM files ORDER BY path"]
+        let output: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        let .Some(result) = output else {
+            std.sys.Stdio.eprintln("No se pudo leer $path. Comprueba sqlite3 y genera el índice con Tokenbroken Rust.")
+            return 1
+        }
+        let .Ok(report) = try summarize(result.stdout) else {
+            std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
+            return 1
+        }
+        std.sys.Stdio.write_out(report)?
+        0
+    }
+}

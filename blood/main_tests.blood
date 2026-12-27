@@ -1,0 +1,30 @@
+namespace tokenbroken
+
+test "suma las cuatro categorías de tokens" {
+    let row = r#"[{"agent":"Pi","session":"s","id":"x","tokens":{"input":1,"read":2,"write":3,"output":4},"model":"demo"}]"#
+    assert summarize(row)? == "10 tokens · 1 sesión\nPi · 10 tokens · 1 sesión\n"
+}
+
+test "los alias unen grupos y conservan el máximo por categoría" {
+    let rows = r#"[
+        {"agent":"Pi","session":"s","id":"a","tokens":{"input":9,"read":0,"write":0,"output":1}},
+        {"agent":"Pi","session":"s","id":"b","tokens":{"input":1,"read":0,"write":0,"output":8}},
+        {"agent":"Pi","session":"s","id":"a","aliases":["b"],"tokens":{"input":2,"read":2,"write":0,"output":1}}
+    ]"#
+    assert summarize(rows.replace("\n", ""))?.starts_with("19 tokens · 1 sesión\n")
+}
+
+test "el mismo identificador en dos agentes cuenta dos veces" {
+    let row = r#"[{"agent":"Pi","session":"s","id":"x","tokens":{"input":1,"read":0,"write":0,"output":0}}]"#
+    let other = row.replace("Pi", "Codex")
+    assert summarize("$row\n$row\n$other")?.starts_with("2 tokens · 2 sesiones\n")
+}
+
+test "índice vacío" {
+    assert summarize("[]\n")? == "0 tokens · 0 sesiones\n"
+}
+
+test "rechaza datos incompletos" {
+    let result = try summarize("[{}]")
+    assert result.is_err()
+}
