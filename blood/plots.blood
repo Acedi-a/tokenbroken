@@ -1,6 +1,15 @@
 namespace tokenbroken.gui
 
 pub extern service Plots {
+    fn panel(flags: u32, metric: [u8], group: [u8], period: [u8], column: u64, tokens: u64, sessions: u64, dollars: f64, saved: f64, missing: u64, known: u64) = "tb_panel"
+    fn option(i: u64, value: [u8], current: u32) = "tb_option"
+    fn row(name: [u8], agent: [u8], provider: [u8], tokens: u64, sessions: u64, dollars: f64, reported: u64, estimated: u64, missing: u64) = "tb_row"
+    fn agent(name: [u8], sessions: u64, dollars: f64, input: u64, read: u64, write: u64, output: u64) = "tb_agent"
+    fn sample(name: [u8], date: [u8], tokens: u64, dollars: f64, sessions: u64) = "tb_sample"
+    fn present() = "tb_present"
+    fn action() -> u32 = "tb_action"
+    fn argument() -> u64 = "tb_argument"
+    fn selected(mut data: [u8]) -> u64 = "tb_selected"
     fn start(graph: u32, metric: u32) = "tb_chart_start"
     fn add(name: [u8], parent: [u8], caption: [u8], amount: u64) = "tb_chart_add"
     fn show() -> u32 = "tb_chart_show"

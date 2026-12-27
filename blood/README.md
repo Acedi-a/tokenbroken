@@ -1,6 +1,6 @@
 # Tokenbroken Blood
 
-Visor local de tokens, sesiones y costes para Linux x86-64. Funciona sin Rust, sin servicio en segundo plano y sin leer el índice de la aplicación original. El núcleo en Blood descubre los historiales, interpreta los formatos, deduplica peticiones, aplica tarifas y construye los informes. La interfaz usa Blood Native con GTK4 y Libadwaita. Dos archivos C conectan SQLite, el reloj local y las ventanas de dibujo de GTK4 con Blood.
+Visor local de tokens, sesiones y costes para Linux x86-64. Funciona sin Rust, sin servicio en segundo plano y sin leer el índice de la aplicación original. El núcleo en Blood descubre los historiales, interpreta los formatos, deduplica peticiones, aplica tarifas y construye los informes. La interfaz usa Blood Native con GTK4 y Libadwaita. Tres archivos C conectan SQLite, el reloj local y el dibujo Cairo de GTK4 con Blood: el panel principal, con iconos y barras propias, y las ventanas ampliadas de gráfica y mapa.
 
 ## Compilar e instalar
 
@@ -34,7 +34,7 @@ Para consultar una copia concreta en modo de solo lectura, añade la ruta del í
 
 ## Consultas
 
-- **Tokens**, **Sesiones** y **Coste** cambian la métrica de la lista, la gráfica y el mapa. El orden y el modo compacto se pueden cambiar desde el panel. Las barras pequeñas de la lista usan caracteres de texto.
+- **Tokens**, **Sesiones** y **Coste** cambian la métrica de la lista, la gráfica y el mapa. El orden y el modo compacto se pueden cambiar desde el panel. El panel dibuja con Cairo las barras, los iconos, la gráfica y la tabla a partir de una instantánea de Blood; los menús, la búsqueda y las fechas usan controles nativos de GTK4.
 - Agrupa por agente, proveedor, modelo, proyecto, día o sesión. **Ver** acota los resultados. **Volver** recupera la selección anterior. Al pulsar el importe o contador de una fila se ve el detalle de entrada, salida y caché.
 - La búsqueda admite nombres de agentes, proveedores, modelos y rutas de proyectos. Se combina con **Sin tarifa**, los intervalos de 24 horas, 7, 30 o 90 días y las fechas locales personalizadas. Las fechas usan `AAAA-MM-DD` y ambos límites son inclusivos. **Limpiar** restablece los filtros.
 - **Gráfica** muestra los días activos en orden cronológico, o las horas activas en el periodo de 24 horas. **Mapa** conecta los modelos con su proveedor o con el agente elegido mediante **Por agente**. En ambos casos pasa el puntero para consultar valores, usa la rueda para ampliar, arrastra para desplazarte y usa el botón derecho para restablecer la vista. Selecciona una barra o un modelo para abrir sus sesiones.

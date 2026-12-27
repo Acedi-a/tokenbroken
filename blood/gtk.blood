@@ -3,6 +3,7 @@ namespace tokenbroken.gtk
 pub fn main() -> u8 {
     provide { tokenbroken.gui.Plots, tokenbroken.Storage, std.sys.Host, native.Platform } {
         let .Some(report) = tokenbroken.load_history(std.sys.Env.arg(0)) else { return 1 }
+        tokenbroken.Storage.trim()
         tokenbroken.gui.open_native(move report)
     }
 }

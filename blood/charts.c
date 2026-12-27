@@ -117,7 +117,7 @@ static void draw_map(cairo_t *cr, Chart *c, double width, double height) {
         }
         dot(cr, x, y, CLAMP(r * .25, 5, 18), 1);
         if (r > 23) {
-            int span = MIN(166., r * 1.8);
+            int span = MIN(166., MAX(96., r * 1.8));
             cairo_set_source_rgb(cr, .22, .20, .42);
             cairo_rectangle(cr, x - span * .5, y - 10, span, 20);
             cairo_fill(cr);

@@ -1,0 +1,89 @@
+namespace tokenbroken.gui
+
+// Single snapshot per report change. Cairo repaints and hover do not rescan the history.
+priv fn paint(panel: Panel) needs { Plots } {
+    let f = panel.filters.clone()
+    let r = panel.report
+    let period = if !f.hour.is_empty() { f.hour.clone() } else if !f.day.is_empty() { f.day.clone() }
+        else if !f.start.is_empty() || !f.end.is_empty() { "${f.start} – ${f.end}" }
+        else if f.days == 0 { "Todo el historial" } else if f.days == 1 { "Últimas 24 horas" } else { "${f.days} días" }
+    let flags: u32 = 0
+    if panel.columns { flags += 1 }
+    if panel.ascending { flags += 2 }
+    if f.missing { flags += 4 }
+    if panel.compact { flags += 8 }
+    if !panel.previous.is_empty() { flags += 16 }
+    if panel.extra { flags += 32 }
+    if panel.map_agents { flags += 64 }
+    if f.days == 1 { flags += 128 }
+    if !f.query.is_empty() || !f.agent.is_empty() || !f.project.is_empty() || !f.model.is_empty() || !f.provider.is_empty() || !f.day.is_empty() || !f.hour.is_empty() { flags += 256 }
+    Plots.panel(flags, metric_title(panel.metric), f.group, period, panel.column, r.tokens, r.sessions, r.cost.dollars, r.cost.saved, r.cost.missing, r.cost.estimated + r.cost.reported)
+    let chosen: Vec<str> = [f.project.clone(),f.agent.clone(),f.provider.clone(),f.model.clone()]
+    for i in 0..panel.options.len() {
+        Plots.option(i, chosen[i], 1)
+        for name in panel.options[i] { Plots.option(i,name,0) }
+    }
+    for row in r.rows {
+        let parent = if f.group == "Agente" { row.agent } else { row.parent }
+        let provider = if f.group == "Proveedor" { row.agent } else { row.provider }
+        Plots.row(row.agent, parent, provider, row.tokens, row.sessions, row.cost.dollars,
+            row.cost.reported,row.cost.estimated,row.cost.missing)
+    }
+    f.group = "Agente"
+    let agents = tokenbroken.filter_report(panel.history,f)
+    let metric = panel.metric
+    agents.rows.sort_by { a,b => amount(b,metric).cmp(amount(a,metric)) }
+    for row in agents.rows {
+        let t = row.counts
+        Plots.agent(row.agent,row.sessions,row.cost.dollars,t.input,t.read,t.write,t.output)
+    }
+    f.group = "Series"
+    let series = tokenbroken.filter_report(panel.history,f)
+    for row in series.rows {
+        Plots.sample(row.parent,row.agent,row.tokens,row.cost.dollars,row.sessions)
+    }
+    Plots.present()
+}
+
+priv fn event(panel: Panel) -> Action needs { Plots } {
+    let n = Plots.argument()
+    match Plots.action() {
+        1 => .Reload
+        2 => .Chart(true)
+        3 => .Layout
+        4 => .Export
+        5 => .Unknown(!panel.filters.missing)
+        6 => .Clear
+        7 => .Back
+        8 => .Extra
+        9 => .Chart(false)
+        10 => .Sort(.Tokens)
+        11 => .Sort(.Cost)
+        12 => .Sort(.Sessions)
+        13 => .Period(n.to_u32())
+        14 => .Dates
+        15 => .Details(n)
+        16 => .Open(n)
+        17 => .Group("Modelo")
+        18 => .Group("Día")
+        19 => .MapAgents(!panel.map_agents)
+        20 => .Column(n)
+        21 => .Bucket(selection())
+        22 => .Select(1, selection())
+        23 => .Select(n, selection())
+        24 => .Group("Agente")
+        25 => .Group("Proyecto")
+        26 => .Group("Proveedor")
+        27 => .Group("Sesión")
+        28 => .Drill(selection())
+        _ => .Idle
+    }
+}
+
+priv fn selection() -> str needs { Plots } {
+    let empty: Vec<u8> = []
+    let n = Plots.selected(mut empty)
+    let data = Vec.filled<u8>(n,0)
+    let _ = Plots.selected(mut data)
+    std.text.from_utf8(data) ?? ""
+}

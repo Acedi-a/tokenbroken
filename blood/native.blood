@@ -10,9 +10,14 @@ priv fn bar(amount: u64, peak: u64) -> str {
 
 @derive(Copy, Eq)
 priv enum Metric { Tokens, Sessions, Cost }
-priv enum Action { Sort(Metric), Search(str), Group(str), Period(u32), Drill(str), Details(u64), Chart(bool), MapAgents(bool), Order, Compact(bool), Dates, Start(str), End(str), Range, Page(u64), Back, Unknown(bool), Clear, Export, Save(str), Reload }
+priv enum Action { Idle, Surface, Layout, Extra, Column(u64), Bucket(str), Select(u64,str), Open(u64), Sort(Metric), Search(str), Group(str), Period(u32), Drill(str), Details(u64), Chart(bool), MapAgents(bool), Order, Compact(bool), Dates, Start(str), End(str), Range, Page(u64), Back, Unknown(bool), Clear, Export, Save(str), Reload }
 priv struct Panel {
     history: tokenbroken.History,
+    options: Vec<Vec<str>>,
+    column: u64 = 2,
+    columns: bool = false,
+    extra: bool = false,
+    simple: bool = false,
     report: tokenbroken.Report,
     filters: tokenbroken.Filters = tokenbroken.Filters {},
     metric: Metric = .Tokens,
@@ -38,17 +43,70 @@ priv fn amount(row: tokenbroken.AgentRow, metric: Metric) -> u64 {
     quantity(row.tokens, row.sessions, row.cost, metric)
 }
 
+priv fn compare(a: tokenbroken.AgentRow,b: tokenbroken.AgentRow,col: u64,metric: Metric) -> Ordering {
+    if col == 1 { return a.agent.cmp(b.agent) }
+    if col == 2 { return a.tokens.cmp(b.tokens) }
+    if col == 3 {
+        if metric == .Tokens { return a.tokens.cmp(b.tokens) }
+        return amount(a,metric).cmp(amount(b,metric))
+    }
+    if col == 4 { return amount(a,.Cost).cmp(amount(b,.Cost)) }
+    if col == 5 { return origin(a.cost).cmp(origin(b.cost)) }
+    amount(a,metric).cmp(amount(b,metric))
+}
+
+priv fn origin(cost: tokenbroken.Cost) -> u64 {
+    if cost.reported + cost.estimated == 0 { return 4 }
+    if cost.missing > 0 { return 3 }
+    if cost.reported == 0 { return 2 }
+    if cost.estimated > 0 { return 1 }
+    0
+}
+
 priv fn sort_rows(mut panel: Panel) {
     let metric = panel.metric
     let ascending = panel.ascending
+    let col = panel.column
     panel.report.rows.sort_by { a, b =>
-        if ascending { amount(a, metric).cmp(amount(b, metric)) } else { amount(b, metric).cmp(amount(a, metric)) }
+        if ascending { compare(a,b,col,metric) } else { compare(b,a,col,metric) }
     }
 }
 
 priv fn apply(mut panel: Panel, move msg: Action, mut commands: native.Commands<Action>)
     needs { Plots, tokenbroken.Storage, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } {
     match move msg {
+        .Idle => return
+        .Surface => return
+        .Extra => panel.extra = !panel.extra
+        .Layout => panel.columns = !panel.columns
+        .Column(col) => {
+            panel.ascending = if col == panel.column { !panel.ascending } else { col == 1 || col == 5 }
+            panel.column = col
+        }
+        .Open(i) => {
+            if i >= panel.report.rows.len() { return }
+            let row = panel.report.rows[i]
+            panel.previous.push(panel.filters.clone())
+            panel.filters.agent = row.parent.clone()
+            panel.filters.provider = row.provider.clone()
+            panel.filters.model = row.agent.clone()
+            panel.filters.group = "Sesión"
+        }
+        .Bucket(key) => {
+            panel.previous.push(panel.filters.clone())
+            if panel.filters.days == 1 { panel.filters.hour = move key }
+            else { panel.filters.day = move key }
+            panel.filters.group = "Sesión"
+        }
+        .Select(field,name) => {
+            panel.previous.push(panel.filters.clone())
+            match field {
+                0 => panel.filters.project = move name
+                1 => panel.filters.agent = move name
+                2 => panel.filters.provider = move name
+                _ => panel.filters.model = move name
+            }
+        }
         .Export => {
             commands.save_as(.Save, "tokenbroken.csv", ["csv"])
             return
@@ -64,9 +122,14 @@ priv fn apply(mut panel: Panel, move msg: Action, mut commands: native.Commands<
                 commands.alert("No se pudo leer el índice", "Se mantienen los datos anteriores.", .Error)
                 return
             }
+            panel.options = tokenbroken.choices(data)
             panel.history = move data
+            tokenbroken.Storage.trim()
         }
-        .Sort(metric) => panel.metric = metric
+        .Sort(metric) => {
+            panel.metric = metric
+            panel.column = match metric { .Tokens => 2, .Cost => 4, .Sessions => 3 }
+        }
         .Order => panel.ascending = !panel.ascending
         .Compact(enable) => panel.compact = enable
         .Search(text) => panel.filters.query = move text
@@ -135,7 +198,7 @@ priv fn apply(mut panel: Panel, move msg: Action, mut commands: native.Commands<
             return
         }
         .Clear => {
-            panel.filters = tokenbroken.Filters {}
+            panel.filters = tokenbroken.Filters { group: "Modelo" }
             panel.previous.clear()
             panel.start = ""
             panel.end = ""
@@ -165,6 +228,30 @@ priv fn tab(mut v: native.View<Action>, title: str, metric: Metric, active: Metr
 }
 
 priv fn native_view(state: Panel, mut v: native.View<Action>) {
+    if !state.simple {
+        v.key("overview")
+        v.button("Panel de consumo",.Surface)
+        if state.extra {
+            v.row { mut v =>
+                v.key("search")
+                v.text_field(state.filters.query, native.TextField { placeholder: "Buscar agente, modelo o proyecto" }) { move text => .Search(move text) }
+                v.checkbox("Compacto", state.compact) { on => .Compact(on) }
+                v.checkbox("Mapa por agente",state.map_agents) { on => .MapAgents(on) }
+                v.button("Limpiar",.Clear)
+            }
+        }
+        if state.dates {
+            v.row { mut v =>
+                v.key("from")
+                v.text_field(state.start,native.TextField { placeholder: "Desde AAAA-MM-DD" }) { move text => .Start(move text) }
+                v.key("to")
+                v.text_field(state.end,native.TextField { placeholder: "Hasta AAAA-MM-DD" }) { move text => .End(move text) }
+                v.button("Aplicar",.Range)
+                v.button("Cerrar",.Dates)
+            }
+        }
+        return
+    }
     let r = state.report
     let metric = state.metric
     let total = quantity(r.tokens, r.sessions, r.cost, metric)
@@ -258,7 +345,7 @@ priv fn native_view(state: Panel, mut v: native.View<Action>) {
             let peak = amount(r.rows[if state.ascending { r.rows.len()-1 } else { 0 }], metric)
             let share = if total == 0 { 0 } else { (1000.0 * n.to_f64() / total.to_f64() + 0.5).to_u64() }
             let price = tokenbroken.price_label(row.cost)
-            v.key("group:${row.agent}")
+            v.key("group:$index:${row.agent}")
             v.column_with(native.Stack { spacing: 2, padding: 6 }) { mut v =>
                 v.row { mut v =>
                     v.label(if f.group == "Agente" { label(row.agent) } else { row.agent })
@@ -283,10 +370,16 @@ pub fn open_native(move history: tokenbroken.History) -> u8 needs { Plots, token
     filters.since = tokenbroken.Storage.since(tokenbroken.Storage.now(), filters.days)
     let report = tokenbroken.filter_report(history, filters)
     let metric: Metric = match prefs.metric { "Sesiones" => .Sessions, "Coste" => .Cost, _ => .Tokens }
-    let state = Panel { history: move history, report: move report, metric, ascending: prefs.ascending,
+    let options = tokenbroken.choices(history)
+    let simple = (std.sys.Env.var("TOKENBROKEN_SIMPLE") ?? "") == "1"
+    let state = Panel { options, simple, columns: prefs.columns, column: prefs.column, history: move history, report: move report, metric, ascending: prefs.ascending,
         compact: prefs.compact, map_agents: prefs.map_agents, start: filters.start.clone(), end: filters.end.clone(), filters: move filters }
     sort_rows(mut state)
-    native.run(native.Window { title: "Tokenbroken · Native", width: 820, height: 800 }, move state, native_view) { mut panel, move msg, mut commands =>
-        apply(mut panel, move msg, mut commands)
+    if !simple { paint(state) }
+    native.run(native.Window { title: "Tokenbroken Blood", width: 1180, height: 850, padding: if simple { 15 } else { 0 }, spacing: 0 }, move state, native_view) { mut panel, move msg, mut commands =>
+        let action = match move msg { .Surface => event(panel), other => move other }
+        let changed = match action { .Idle => false, .Details(_) => false, .Save(_) => false, .Export => false, .Start(_) => false, .End(_) => false, _ => true }
+        apply(mut panel, move action, mut commands)
+        if changed && !panel.simple { paint(panel) }
     }
 }

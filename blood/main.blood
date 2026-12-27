@@ -109,6 +109,7 @@ priv fn session_label(n: u64) -> str {
 
 pub struct AgentRow {
     pub parent: str = "",
+    pub provider: str = "",
     pub counts: Tokens = Tokens { input: 0, output: 0, read: 0, write: 0 },
     pub agent: str,
     pub tokens: u64,

@@ -4,7 +4,7 @@ test "CSV distingue costes desconocidos y escapa los nombres" {
     let report = tokenbroken.Report { tokens: 3, sessions: 1, rows: [
         tokenbroken.AgentRow { agent: "a,\"b", tokens: 3, sessions: 1, cost: tokenbroken.Cost { missing: 1 } }
     ] }
-    assert csv(report, "Modelo").ends_with("\"a,\"\"b\",3,1,,0,0,1\r\n")
+    assert csv(report, "Modelo").ends_with("\"a,\"\"b\",\"\",\"\",3,1,,0,0,1\r\n")
     assert csv_name("=1+1") == "\"'=1+1\""
 }
 

@@ -10,8 +10,10 @@ priv fn csv_name(name: str) -> str {
 priv fn csv(report: tokenbroken.Report, group: str) -> str {
     let first = group
     let result = "$first,Tokens,Sesiones,Coste_USD,Registrados,Estimados,Sin_tarifa\r\n"
+    if group == "Modelo" { result = "Modelo,Agente,Proveedor,Tokens,Sesiones,Coste_USD,Registrados,Estimados,Sin_tarifa\r\n" }
     for row in report.rows {
         let name = csv_name(if group == "Agente" { label(row.agent) } else { row.agent })
+        if group == "Modelo" { name.push(",${csv_name(label(row.parent))},${csv_name(row.provider)}") }
         let cost = row.cost
         let dollars = if cost.reported + cost.estimated == 0 { "" } else { "${cost.dollars}" }
         result.push("$name,${row.tokens},${row.sessions},$dollars,${cost.reported},${cost.estimated},${cost.missing}\r\n")

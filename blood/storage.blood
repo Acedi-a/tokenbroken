@@ -1,6 +1,7 @@
 namespace tokenbroken
 
 pub extern service Storage {
+    fn trim() = "tb_trim"
     fn canonical(path: [u8], mut dest: [u8]) -> u64 = "tb_canonical"
     fn begin(path: [u8]) -> u32 = "tb_begin"
     fn finish(commit: u32) -> u32 = "tb_finish"

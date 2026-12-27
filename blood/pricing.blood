@@ -34,7 +34,7 @@ priv fn charge(t: Tokens, rates: Vec<f64>) -> Option<Cost> {
     let output = t.output.to_f64() * rates[1]
     let read = t.read.to_f64() * rates[2]
     let write = t.write.to_f64() * rates[3]
-    .Some(Cost { dollars: input + output + read + write, input, output, read, write, estimated: 1, detailed: 1 })
+    .Some(Cost { saved: t.read.to_f64() * (rates[0] - rates[2]), dollars: input + output + read + write, input, output, read, write, estimated: 1, detailed: 1 })
 }
 
 priv fn priced(t: Tokens, speed: str, rates: Rates) -> Option<Cost> {

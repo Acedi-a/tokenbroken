@@ -170,3 +170,13 @@ uint64_t tb_canonical(const char *path, size_t len, char *dest, size_t capacity)
     free(resolved);
     return size <= capacity ? size : 0;
 }
+
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+// Drop the temporary SQLite and JSON work buffers before entering the UI loop.
+void tb_trim(void) {
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}

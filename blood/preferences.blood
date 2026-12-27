@@ -2,7 +2,9 @@ namespace tokenbroken.gui
 
 @derive(std.Json)
 priv struct Preferences {
-    filters: tokenbroken.Filters = tokenbroken.Filters {},
+    filters: tokenbroken.Filters = tokenbroken.Filters { group: "Modelo", days: 90 },
+    columns: bool = false,
+    column: u64 = 2,
     metric: str = "Tokens",
     ascending: bool = false,
     map_agents: bool = false,
@@ -27,7 +29,7 @@ priv fn read_prefs() -> Preferences needs { std.sys.Fs, std.sys.Env } {
 priv fn save_prefs(panel: Panel) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let dir = folder()
     std.sys.Fs.make_dir_all(dir)?
-    let prefs = Preferences { filters: panel.filters.clone(), metric: metric_title(panel.metric),
+    let prefs = Preferences { columns: panel.columns, column: panel.column, filters: panel.filters.clone(), metric: metric_title(panel.metric),
         ascending: panel.ascending, map_agents: panel.map_agents, compact: panel.compact }
     std.sys.Fs.write_atomic("$dir/view.json", std.json.encode(prefs))?
 }

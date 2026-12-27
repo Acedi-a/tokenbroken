@@ -1,6 +1,7 @@
 namespace tokenbroken
 
 pub struct Cost {
+    pub saved: f64 = 0.0,
     pub dollars: f64 = 0.0,
     pub reported: u64 = 0,
     pub estimated: u64 = 0,
@@ -11,6 +12,7 @@ pub struct Cost {
 }
 
 priv fn add(mut sum: Cost, cost: Cost) {
+    sum.saved += cost.saved
     sum.dollars += cost.dollars
     sum.reported += cost.reported
     sum.estimated += cost.estimated
@@ -29,28 +31,35 @@ pub fn price_label(cost: Cost) -> str {
     "${cents / 100},${cents / 10 % 10}${cents % 10} US$$ · $source"
 }
 
-priv fn price(item: Entry, rates: Catalog) -> Cost {
+priv fn price(item: Entry, rates: Catalog, key: str) -> Cost {
+    let applied: Option<Cost> = if rates.models.get_view(key) is .Some(rate) {
+        catalog_cost(item.tokens, item.speed, item.agent == "Hermes", rate)
+    } else { .None }
+    let saved = if applied is .Some(x) { x.saved } else { 0.0 }
     if item.reported is .Some(x) {
         if item.reported_parts is .Some(p) {
-            if p.len() == 4 { return Cost { dollars: x, reported: 1, detailed: 1, input: p[0], output: p[1], read: p[2], write: p[3] } }
+            if p.len() == 4 { return Cost { dollars: x, saved, reported: 1, detailed: 1, input: p[0], output: p[1], read: p[2], write: p[3] } }
         }
-        return Cost { dollars: x, reported: 1 }
+        return Cost { dollars: x, saved, reported: 1 }
     }
-    if item.estimated is .Some(x) { return Cost { dollars: x, estimated: 1 } }
-    let key = rate_key(rates, item.agent, item.model)
-    if rates.models.get_view(key) is .Some(rate) {
-        if catalog_cost(item.tokens, item.speed, item.agent == "Hermes", rate) is .Some(x) {
-            return x
-        }
-    }
+    if item.estimated is .Some(x) { return Cost { dollars: x, saved, estimated: 1 } }
+    if applied is .Some(x) { return x }
     Cost { missing: 1 }
 }
 
-priv struct Usage {
-    timestamp: i64, day: str = "", hour: str = "", provider: str, project: str, counts: Tokens,
-    agent: str, model: str, session: str, search: str, tokens: u64, cost: Cost,
+// Share model, session and project strings across requests in the same context.
+priv struct Context {
+    agent: str, provider: str, model: str, project: str, session: str,
+    search: str, rate: str, session_index: u64,
 }
-pub struct History { priv items: Vec<Usage> = [] }
+priv struct Usage {
+    context: u64, timestamp: i64, day: str = "", hour: str = "",
+    counts: Tokens, tokens: u64, cost: Cost,
+}
+pub struct History {
+    priv items: Vec<Usage> = [],
+    priv contexts: Vec<Context> = [],
+}
 
 priv fn named(model: str) -> bool {
     model.starts_with("gemini-") || model.starts_with("claude-") || model.starts_with("gpt-")
@@ -85,17 +94,27 @@ priv fn history(data: str, rates: Catalog) -> History fails { std.json.Bad } {
         insert(mut index, row)
     }
     let output = History {}
+    let contexts = Map.new<str,u64>()
+    let sessions = Map.new<str,u64>()
     for i in 0..index.entries.len() {
         let item = index.entries[i]
         if item.parent != i { continue }
         let t = item.tokens
-        let provider = provider_key(item)
-        let project = first(item.project,"Sin proyecto")
-        let search = std.text.lower("${item.agent} ${agent_name(item.agent)} ${item.model} $project $provider")
-        output.items.push(Usage { agent: item.agent.clone(), model: item.model.clone(),
-            timestamp: item.timestamp, counts: t, provider, project,
-            session: "${item.agent}:${item.session}", search, tokens: t.input + t.read + t.write + t.output,
-            cost: price(item, rates) })
+        let key = "${item.agent}:${item.session.len()}:${item.session}${item.model.len()}:${item.model}${item.provider.len()}:${item.provider}${item.project}"
+        let slot = contexts.lookup(key) ?? output.contexts.len()
+        if slot == output.contexts.len() {
+            contexts.insert(move key,slot)
+            let provider = provider_key(item)
+            let project = first(item.project,"Sin proyecto")
+            let search = std.text.lower("${item.agent} ${agent_name(item.agent)} ${item.model} $project $provider")
+            let session = "${item.agent}:${item.session}"
+            let session_index = sessions.lookup(session) ?? sessions.len()
+            if session_index == sessions.len() { sessions.insert(session.clone(),session_index) }
+            output.contexts.push(Context { agent: item.agent.clone(), model: item.model.clone(), provider,
+                project, session, search, session_index, rate: rate_key(rates,item.agent,item.model) })
+        }
+        output.items.push(Usage { context: slot, timestamp: item.timestamp, counts: t,
+            tokens: total(t), cost: price(item,rates,output.contexts[slot].rate) })
     }
     output
 }
@@ -155,47 +174,50 @@ pub struct Filters {
     pub hour: str = "",
 }
 
-priv fn matches(item: Usage, f: Filters, needle: str) -> bool {
+priv fn matches(item: Usage, ctx: Context, f: Filters, needle: str) -> bool {
     if f.missing && item.cost.missing == 0 { return false }
     if item.timestamp < f.since { return false }
     if !f.start.is_empty() && item.day < f.start { return false }
     if !f.end.is_empty() && item.day > f.end { return false }
-    if !f.agent.is_empty() && item.agent != f.agent { return false }
-    if !f.provider.is_empty() && item.provider != f.provider { return false }
-    if !f.project.is_empty() && item.project != f.project { return false }
-    if !f.model.is_empty() && item.model != f.model { return false }
+    if !f.agent.is_empty() && ctx.agent != f.agent { return false }
+    if !f.provider.is_empty() && ctx.provider != f.provider { return false }
+    if !f.project.is_empty() && ctx.project != f.project { return false }
+    if !f.model.is_empty() && ctx.model != f.model { return false }
     if !f.hour.is_empty() && item.hour != f.hour { return false }
     if !f.day.is_empty() && item.day != f.day { return false }
-    needle.is_empty() || item.search.contains(needle)
+    needle.is_empty() || ctx.search.contains(needle)
 }
 
 pub fn filter_report(data: History, filters: Filters) -> Report {
     let needle = std.text.lower(filters.query.trim())
     let ids = Map.new<str, u64>()
     let rows: Vec<AgentRow> = []
-    let all = Set.new<str>()
+    let all = Set.new<u64>()
     let groups = Set.new<str>()
     let total: u64 = 0
     let cost = Cost {}
     for item in data.items {
-        if !matches(item, filters, needle) { continue }
+        let ctx = data.contexts[item.context]
+        if !matches(item, ctx, filters, needle) { continue }
         let name = match filters.group {
-            "Mapa" => item.model
-            "Red" => item.model
-            "Modelo" => item.model
+            "Mapa" => ctx.model
+            "Red" => ctx.model
+            "Modelo" => ctx.model
+            "Series" => if filters.days == 1 { item.hour } else { item.day }
             "Hora" => item.hour
             "Día" => item.day
-            "Proveedor" => item.provider
-            "Proyecto" => item.project
-            "Sesión" => item.session
-            _ => item.agent
+            "Proveedor" => ctx.provider
+            "Proyecto" => ctx.project
+            "Sesión" => ctx.session
+            _ => ctx.agent
         }
-        let parent = if filters.group == "Mapa" { item.provider } else if filters.group == "Red" { item.agent } else { "" }
-        let key = "${parent.len()}:$parent$name"
+        let parent = if filters.group == "Mapa" { ctx.provider } else if filters.group == "Red" || filters.group == "Modelo" || filters.group == "Series" || filters.group == "Sesión" { ctx.agent } else { "" }
+        let provider = if filters.group == "Modelo" { ctx.provider } else { "" }
+        let key = "${parent.len()}:$parent${provider.len()}:$provider$name"
         let slot = ids.lookup(key) ?? rows.len()
         if slot == rows.len() {
             ids.insert(move key, slot)
-            rows.push(AgentRow { agent: name.clone(), parent: parent.clone(), tokens: 0, sessions: 0 })
+            rows.push(AgentRow { agent: name.clone(), parent: parent.clone(), provider: provider.clone(), tokens: 0, sessions: 0 })
         }
         rows[slot].counts.input += item.counts.input
         rows[slot].counts.output += item.counts.output
@@ -205,9 +227,30 @@ pub fn filter_report(data: History, filters: Filters) -> Report {
         add(mut cost, item.cost)
         rows[slot].tokens += item.tokens
         add(mut rows[slot].cost, item.cost)
-        let _ = all.insert(item.session.clone())
-        if groups.insert("$slot:${item.session}") { rows[slot].sessions += 1 }
+        let _ = all.insert(ctx.session_index)
+        if groups.insert("$slot:${ctx.session_index}") { rows[slot].sessions += 1 }
     }
     rows.sort_by { a, b => a.agent.cmp(b.agent) }
     Report { tokens: total, sessions: all.len(), rows, cost }
+}
+
+pub fn choices(data: History) -> Vec<Vec<str>> {
+    let projects = Set.new<str>()
+    let agents = Set.new<str>()
+    let providers = Set.new<str>()
+    let models = Set.new<str>()
+    for ctx in data.contexts {
+        let _ = projects.insert(ctx.project.clone())
+        let _ = agents.insert(ctx.agent.clone())
+        let _ = providers.insert(ctx.provider.clone())
+        let _ = models.insert(ctx.model.clone())
+    }
+    let out: Vec<Vec<str>> = []
+    for options in [move projects, move agents, move providers, move models] {
+        let values: Vec<str> = []
+        for option in options.items_view() { values.push(option.clone()) }
+        values.sort()
+        out.push(move values)
+    }
+    out
 }
