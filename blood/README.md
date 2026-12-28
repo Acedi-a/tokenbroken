@@ -2,6 +2,8 @@
 
 Visor local de tokens, sesiones y costes para Linux x86-64. Funciona sin Rust, sin servicio en segundo plano y sin leer el índice de la aplicación original. El núcleo en Blood descubre los historiales, interpreta los formatos, deduplica peticiones, aplica tarifas y construye los informes. La interfaz usa Blood Native con GTK4 y Libadwaita. Tres archivos C conectan SQLite, el reloj local y el dibujo Cairo de GTK4 con Blood: el panel principal, con iconos y barras propias, y las ventanas ampliadas de gráfica y mapa.
 
+La arquitectura, las pruebas, la comparación con Rust y las mediciones de memoria y arranque están en [`docs/tokenbroken-blood.md`](../docs/tokenbroken-blood.md).
+
 ## Compilar e instalar
 
 Se ha probado con Blood 0.0.25, Clang, Git, GTK4, Libadwaita 1.5 o posterior, SQLite con JSON, Pango y Cairo. Se necesitan los encabezados de desarrollo. En CachyOS o Arch instala `clang git gtk4 libadwaita sqlite cairo pango zstd`. El lector de sesiones comprimidas de Codex usa el ejecutable `zstd`. Blood descarga las dependencias fijadas en `package.lock` durante la primera compilación.

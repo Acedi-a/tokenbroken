@@ -4,7 +4,7 @@ Tokenbroken es un visor de escritorio para consultar **cuántos tokens consumen 
 
 ## Versión independiente en Blood
 
-Esta rama también incluye [Tokenbroken Blood](blood/README.md), con GTK4, Libadwaita, Cairo y un índice SQLite propio. Puedes instalar ambas versiones en paralelo. Desde la raíz del proyecto ejecuta estos comandos para compilar e iniciar la versión Blood en Linux.
+Esta rama también incluye [Tokenbroken Blood](blood/README.md), con GTK4, Libadwaita, Cairo y un índice SQLite propio. Puedes instalar ambas versiones en paralelo. La arquitectura, las verificaciones y las mediciones de rendimiento están en [`docs/tokenbroken-blood.md`](docs/tokenbroken-blood.md). Desde la raíz del proyecto ejecuta estos comandos para compilar e iniciar la versión Blood en Linux.
 
 ```sh
 ./blood/install.sh
