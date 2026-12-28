@@ -4,7 +4,16 @@
 
 Esta rama (`blood-version`) contiene la versión experimental en **Blood**. Usa GTK4 y Libadwaita para la interfaz, Cairo para las gráficas y SQLite para su propio índice. Puedes instalarla junto a la versión de Rust de `main`. Para compilar y usar Blood no necesitas Rust ni Cargo.
 
-[Guía de uso](blood/README.md) · [Arquitectura](docs/tokenbroken-blood.md#arquitectura) · [Pruebas](docs/tokenbroken-blood.md#compilar-y-probar) · [Rendimiento frente a Rust](docs/tokenbroken-blood.md#rendimiento)
+[Guía de uso](docs/uso.md) · [Arquitectura](docs/tokenbroken-blood.md#arquitectura) · [Pruebas](docs/tokenbroken-blood.md#compilar-y-probar) · [Rendimiento frente a Rust](docs/tokenbroken-blood.md#rendimiento)
+
+## Clonar esta versión
+
+```sh
+git clone --branch blood-version --single-branch --depth 1 URL_DEL_REPOSITORIO tokenbroken-blood
+cd tokenbroken-blood
+```
+
+Sustituye `URL_DEL_REPOSITORIO` por la URL de clonación. El código Blood, los scripts y los recursos están en la raíz de esta rama. Para obtener la versión Rust, clona `main` en otro directorio.
 
 ## Instalación en Linux x86-64
 
@@ -16,10 +25,10 @@ Si ya tienes Blood, en Arch Linux o CachyOS puedes instalar el resto con este co
 sudo pacman -S --needed clang git gtk4 libadwaita sqlite cairo pango zstd
 ```
 
-Desde la raíz de la rama `blood-version`, compila e instala para tu usuario. La primera compilación descarga las dependencias fijadas en [package.lock](blood/package.lock).
+Desde la raíz de la rama `blood-version`, compila e instala para tu usuario. La primera compilación descarga las dependencias fijadas en [package.lock](package.lock).
 
 ```sh
-./blood/install.sh
+./install.sh
 ~/.local/bin/tokenbroken-blood
 ```
 
@@ -28,9 +37,9 @@ También puedes abrir **Tokenbroken Blood** desde el menú de aplicaciones. Para
 ### Probar sin instalar
 
 ```sh
-./blood/build.sh
-./blood/tokenbroken --summary
-./blood/run-native.sh
+./build.sh
+./tokenbroken --summary
+./run-native.sh
 ```
 
 ## Del consumo total a una sesión

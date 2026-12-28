@@ -10,11 +10,11 @@ install -d "$HOME/.local/bin" "$app" "$data/applications" "$data/icons/hicolor/s
 install -m755 .blood/native "$app/native.new"
 install -m755 tokenbroken "$app/summary.new"
 install -d "$app/assets/providers"
-install -m644 ../assets/*.png ../assets/tokenbroken.svg ../assets/T3-LICENSE "$app/assets/"
-install -m644 ../assets/providers/*.svg ../assets/providers/LOBE-LICENSE "$app/assets/providers/"
-install -m644 ../assets/rates.json "$app/rates.json.new"
+install -m644 assets/*.png assets/tokenbroken.svg assets/T3-LICENSE "$app/assets/"
+install -m644 assets/providers/*.svg assets/providers/LOBE-LICENSE "$app/assets/providers/"
+install -m644 assets/rates.json "$app/rates.json.new"
 for f in native summary rates.json; do mv -fT "$app/$f.new" "$app/$f"; done
-install -m644 ../assets/tokenbroken.svg "$data/icons/hicolor/scalable/apps/$id.svg"
+install -m644 assets/tokenbroken.svg "$data/icons/hicolor/scalable/apps/$id.svg"
 {
     printf '#!/usr/bin/env bash\nset -eu\napp=%q\n' "$app"
     cat <<'LAUNCH'

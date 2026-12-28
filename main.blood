@@ -148,7 +148,7 @@ pub fn load_history(custom: Option<str>) -> Option<History> needs { Storage, std
         std.sys.Stdio.eprintln("No se pudo leer el índice en $path.")
         return .None
     }
-    let default_rates = if std.sys.Fs.exists("assets/rates.json") ?? false { "assets/rates.json" } else { "../assets/rates.json" }
+    let default_rates = "assets/rates.json"
     let rates = std.sys.Env.var("TOKENBROKEN_RATES") ?? default_rates
     let text: Option<str> = try std.sys.Fs.read_text(rates)
     let .Some(data) = text else {

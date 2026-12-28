@@ -1,8 +1,8 @@
 # Tokenbroken Blood
 
-[Instalación rápida](../README.md) · [Guía de uso](../blood/README.md) · [Arquitectura](#arquitectura) · [Verificación](#verificación-realizada) · [Rendimiento](#rendimiento)
+[Instalación rápida](../README.md) · [Guía de uso](uso.md) · [Arquitectura](#arquitectura) · [Verificación](#verificación-realizada) · [Rendimiento](#rendimiento)
 
-Esta guía describe la implementación de `blood/` en la rama `blood-version`. El programa se instala como `tokenbroken-blood` y mantiene su propio índice. La implementación Rust con FLTK de `src/` sirve como referencia para comparar los informes y el consumo de recursos.
+Esta guía describe la implementación de la raíz del repositorio en la rama `blood-version`. El programa se instala como `tokenbroken-blood` y mantiene su propio índice. La implementación Rust con FLTK de la rama `main` sirve como referencia para comparar los informes y el consumo de recursos.
 
 ## Por qué Blood
 
@@ -33,7 +33,7 @@ Se descartó el renderizado por GPU (WGPU) porque no aportaba nada visual y aña
 Historiales de los agentes
         │
         ▼
-Núcleo Blood (blood/*.blood)
+Núcleo Blood (*.blood)
   lectores, caché SQLite, tarifas, filtros, informes
         │
         │  instantánea del informe (filas, agentes, muestras, opciones)
@@ -47,11 +47,11 @@ native.blood + GTK4/Libadwaita
 
 Toda la lógica y el estado de la aplicación viven en Blood. Los archivos C son una capa fina de presentación e integración con el sistema:
 
-- `blood/surface.c` (676 líneas) dibuja el panel principal con Cairo a partir de una instantánea que envía Blood: cabecera, resumen por agente, gráfica de líneas, totales, tabla paginada, barras e iconos. También crea los popovers de menús y fechas, la fila nativa de filtros extra, el diálogo de detalle y captura los eventos de puntero y teclado.
-- `blood/charts.c` (311 líneas) gestiona las ventanas GTK4 con Cairo para la gráfica ampliada (barras por día u hora) y el mapa de modelos (nodos, etiquetas, desplazamiento, zoom, selección).
-- `blood/storage.c` (182 líneas) abre SQLite en modo lectura para las bases de los agentes, abre la caché privada en lectura/escritura y expone el reloj local.
-- `blood/native.blood` (385 líneas) y `blood/surface.blood` (89 líneas) conectan mensajes, preferencias, ventanas, acciones y la instantánea del informe con esos archivos C.
-- `blood/report.blood` (256 líneas) construye filtros, agrupaciones, totales, muestras de la gráfica y el mapa.
+- `surface.c` dibuja el panel principal con Cairo a partir de una instantánea que envía Blood: cabecera, resumen por agente, gráfica de líneas, totales, tabla paginada, barras e iconos. También crea los popovers de menús y fechas, la fila nativa de filtros extra, el diálogo de detalle y captura los eventos de puntero y teclado.
+- `charts.c` gestiona las ventanas GTK4 con Cairo para la gráfica ampliada (barras por día u hora) y el mapa de modelos (nodos, etiquetas, desplazamiento, zoom, selección).
+- `storage.c` abre SQLite en modo lectura para las bases de los agentes, abre la caché privada en lectura/escritura y expone el reloj local.
+- `native.blood` y `surface.blood` conectan mensajes, preferencias, ventanas, acciones y la instantánea del informe con esos archivos C.
+- `report.blood` construye filtros, agrupaciones, totales, muestras de la gráfica y el mapa.
 - El resto de módulos Blood implementa descubrimiento de rutas, lectores de cada agente, importación incremental, precios, CSV, preferencias y pruebas.
 
 ### Decisión de interacción del panel Cairo
@@ -91,14 +91,14 @@ sudo pacman -S --needed clang git gtk4 libadwaita sqlite cairo pango zstd
 Desde la raíz del repositorio:
 
 ```sh
-./blood/install.sh
+./install.sh
 ~/.local/bin/tokenbroken-blood --summary
 ~/.local/bin/tokenbroken-blood
 ```
 
 El instalador:
 
-- Compila `blood/.blood/native` y la consola `blood/tokenbroken`.
+- Compila `.blood/native` y la consola `tokenbroken`.
 - Copia los archivos en `$XDG_DATA_HOME/tokenbroken-blood` (por defecto `~/.local/share/tokenbroken-blood`).
 - Crea el lanzador `~/.local/bin/tokenbroken-blood`.
 - Añade la entrada **Tokenbroken Blood** al menú de aplicaciones.
@@ -107,15 +107,15 @@ El instalador:
 ### Ejecutar sin instalar
 
 ```sh
-./blood/build.sh
-./blood/tokenbroken --summary
-./blood/run-native.sh
+./build.sh
+./tokenbroken --summary
+./run-native.sh
 ```
 
 El lanzador define `GSK_RENDERER=cairo` y dos ajustes de glibc (`MALLOC_TRIM_THRESHOLD_=0`, `MALLOC_MMAP_THRESHOLD_=131072`) para devolver memoria al sistema. Se pueden sobrescribir desde el entorno. El ejecutable permite forzar otro renderizador GSK:
 
 ```sh
-GSK_RENDERER=ngl ./blood/run-native.sh
+GSK_RENDERER=ngl ./run-native.sh
 ```
 
 ### Datos y rutas
@@ -123,7 +123,7 @@ GSK_RENDERER=ngl ./blood/run-native.sh
 - Caché: `~/.cache/tokenbroken-blood/history-v1.sqlite` (respeta `XDG_CACHE_HOME`). Guarda metadatos de uso, rutas e identificadores; no copia el contenido de las conversaciones. Es compatible con los índices v1 de Rust y Blood.
 - Preferencias: `~/.config/tokenbroken-blood/view.json` (respeta `XDG_CONFIG_HOME`).
 - Instalación: `$XDG_DATA_HOME/tokenbroken-blood` (respeta `XDG_DATA_HOME`).
-- Catálogo de tarifas: `assets/rates.json` en la raíz o el instalado. Para probar otro catálogo, usa `TOKENBROKEN_RATES=/ruta/tarifas.json ./blood/run-native.sh`. El lanzador instalado fija su propia ruta.
+- Catálogo de tarifas: `assets/rates.json` en la raíz o el instalado. Para probar otro catálogo, usa `TOKENBROKEN_RATES=/ruta/tarifas.json ./run-native.sh`. El lanzador instalado fija su propia ruta.
 - Rutas alternativas de agentes: `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `TOKENBROKEN_OMP_SESSION_DIR`, `OPENCODE_DATA_DIR`, `ANTIGRAVITY_DATA_DIR`, `T3CODE_HOME` y `HERMES_HOME`.
 - Índice alternativo de solo lectura: se pasa como argumento al panel o después de `--summary`.
 
@@ -132,7 +132,6 @@ Las bases SQLite de los agentes se abren en modo de solo lectura. Si falla la le
 ## Compilar y probar
 
 ```sh
-cd blood
 export PATH="$HOME/.blood/bin:$PATH"   # si blood no está en PATH
 blood check
 blood test
@@ -206,10 +205,10 @@ Con Cairo, el PSS pasó de 61,87 MiB a 65,36 MiB tras 120 redimensionamientos y 
 
 ### Cómo medir la memoria de Blood en Linux
 
-Compila con `./blood/build.sh` y abre `./blood/run-native.sh` una vez para crear el índice. Cierra la ventana cuando termine la importación. Desde la raíz del repositorio, ejecuta este bloque y deja el panel en reposo.
+Compila con `./build.sh` y abre `./run-native.sh` una vez para crear el índice. Cierra la ventana cuando termine la importación. Desde la raíz del repositorio, ejecuta este bloque y deja el panel en reposo.
 
 ```sh
-./blood/run-native.sh &
+./run-native.sh &
 pid=$!
 sleep 2.5
 for muestra in 1 2 3 4; do
@@ -244,7 +243,7 @@ Tamaño de los ejecutables:
 | Ejecutable | Bytes | MiB |
 | --- | ---: | ---: |
 | `target/release/tokenbroken` (Rust) | 4.226.744 | 4,03 |
-| `blood/.blood/native` (Blood) | 1.190.920 | 1,14 |
+| `.blood/native` (Blood) | 1.190.920 | 1,14 |
 
 El ejecutable gráfico de Blood ocupa un 71,8 % menos. La comparación excluye la consola de Blood, las bibliotecas dinámicas, los recursos y el índice SQLite.
 
@@ -266,6 +265,6 @@ El ejecutable gráfico de Blood ocupa un 71,8 % menos. La comparación excluye l
 
 ## Referencias
 
-- [`blood/README.md`](../blood/README.md): uso y funcionalidades de Tokenbroken Blood.
+- [`uso.md`](uso.md): uso y funcionalidades de Tokenbroken Blood.
 - [`README.md`](../README.md): instalación rápida y ejemplo de consulta en Blood.
-- [`blood/package.blood`](../blood/package.blood): dependencias y fuentes C que integra la compilación.
+- [`package.blood`](../package.blood): dependencias y fuentes C que integra la compilación.

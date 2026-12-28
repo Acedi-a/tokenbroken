@@ -2,7 +2,7 @@
 
 Visor local de tokens, sesiones y costes para Linux x86-64. Funciona sin Rust, sin servicio en segundo plano y sin leer el índice de la aplicación original. El núcleo en Blood descubre los historiales, interpreta los formatos, deduplica peticiones, aplica tarifas y construye los informes. La interfaz usa Blood Native con GTK4 y Libadwaita. Tres archivos C conectan SQLite, el reloj local y el dibujo Cairo de GTK4 con Blood: el panel principal, con iconos y barras propias, y las ventanas ampliadas de gráfica y mapa.
 
-La arquitectura, las pruebas, la comparación con Rust y las mediciones de memoria y arranque están en [`docs/tokenbroken-blood.md`](../docs/tokenbroken-blood.md).
+La arquitectura, las pruebas, la comparación con Rust y las mediciones de memoria y arranque están en [`docs/tokenbroken-blood.md`](tokenbroken-blood.md).
 
 ## Compilar e instalar
 
@@ -11,7 +11,7 @@ Se ha probado con Blood 0.0.25, Clang, Git, GTK4, Libadwaita 1.5 o posterior, SQ
 Desde la raíz del repositorio puedes instalar la aplicación para tu usuario.
 
 ```sh
-./blood/install.sh
+./install.sh
 ~/.local/bin/tokenbroken-blood --summary
 ~/.local/bin/tokenbroken-blood
 ```
@@ -21,9 +21,9 @@ El instalador compila el panel y la consola, instala los archivos en `$XDG_DATA_
 Para usarla sin instalar, desde la raíz ejecuta lo siguiente.
 
 ```sh
-./blood/build.sh
-./blood/tokenbroken --summary
-./blood/run-native.sh
+./build.sh
+./tokenbroken --summary
+./run-native.sh
 ```
 
 ## Historiales e índice
@@ -43,12 +43,11 @@ Para consultar una copia concreta en modo de solo lectura, añade la ruta del í
 - La lista presenta hasta 40 filas por página. **Exportar CSV** incluye todas las páginas según los filtros y el orden visibles. Una sesión puede aparecer en varios grupos y cuenta una sola vez en el total.
 - El coste prioriza el importe registrado, después la estimación del agente y por último el catálogo. Se aplican las tarifas de caché, contexto y velocidad disponibles. Los totales parciales omiten registros sin tarifa. El desglose en dólares solo incluye registros con componentes conocidos. Es una referencia de coste de API, no una factura.
 
-Las preferencias se guardan en `~/.config/tokenbroken-blood/view.json`. Se respetan `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` y `XDG_DATA_HOME`. Los lanzadores seleccionan Cairo y ajustan dos opciones de glibc para devolver memoria al sistema. Para comparar con el renderizado predeterminado ejecuta `./.blood/native` desde `blood/`.
+Las preferencias se guardan en `~/.config/tokenbroken-blood/view.json`. Se respetan `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` y `XDG_DATA_HOME`. Los lanzadores seleccionan Cairo y ajustan dos opciones de glibc para devolver memoria al sistema. Para comparar con el renderizado predeterminado ejecuta `./.blood/native` desde la raíz.
 
 ## Pruebas y alternativa WGPU
 
 ```sh
-cd blood
 blood test
 blood check
 blood lint

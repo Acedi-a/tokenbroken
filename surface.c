@@ -186,7 +186,7 @@ static GdkPixbuf *icon(const char *file,int size){
     GdkPixbuf *image=g_hash_table_lookup(ui.icons,key);
     if(image)return image;
     const char *dir=g_getenv("TOKENBROKEN_ASSETS");
-    char *path=g_build_filename(dir?dir:g_file_test("assets",G_FILE_TEST_IS_DIR)?"assets":"../assets",file,NULL);
+    char *path=g_build_filename(dir?dir:"assets",file,NULL);
     image=gdk_pixbuf_new_from_file_at_scale(path,size*2,size*2,TRUE,NULL);
     g_free(path);
     if(image)g_hash_table_insert(ui.icons,g_strdup(key),image);
