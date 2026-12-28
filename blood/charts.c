@@ -30,6 +30,10 @@ static void free_point(gpointer ptr) {
     g_free(p->value);
 }
 void tb_chart_start(uint32_t map, uint32_t metric) {
+    if (chart.items) {
+        g_array_free(chart.items, TRUE);
+        chart.items = NULL;
+    }
     chart = (Chart){.graph = map == 1,
                     .hourly = map == 2,
                     .metric = metric,
@@ -41,6 +45,8 @@ void tb_chart_start(uint32_t map, uint32_t metric) {
 }
 void tb_chart_add(const char *name, size_t nn, const char *parent, size_t pn, const char *value,
                   size_t vn, uint64_t amount) {
+    if (!chart.items)
+        return;
     Point p = {.name = copy_text(name, nn),
                .parent = copy_text(parent, pn),
                .value = copy_text(value, vn),
@@ -263,6 +269,8 @@ static gboolean close_chart(GtkWindow *window, gpointer ptr) {
 }
 uint32_t tb_chart_show(void) {
     Chart *c = &chart;
+    if (!c->items)
+        return 0;
     GList *windows = gtk_window_list_toplevels();
     c->window = gtk_window_new();
     if (windows)
@@ -307,5 +315,9 @@ uint32_t tb_chart_show(void) {
         g_main_context_iteration(NULL, TRUE);
     gtk_window_destroy(GTK_WINDOW(c->window));
     g_array_free(c->items, TRUE);
+    c->items = NULL;
+    c->window = NULL;
+    c->area = NULL;
+    c->status = NULL;
     return c->selected;
 }

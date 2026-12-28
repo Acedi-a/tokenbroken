@@ -17,25 +17,6 @@ priv fn rank(mut state: State) {
     state.report.rows.sort_by { a, b => value(b, metric).cmp(value(a, metric)) }
 }
 
-priv fn grouped(n: u64) -> str {
-    let digits = "$n"
-    let result = ""
-    for i in 0..digits.len() {
-        if i > 0 && (digits.len() - i) % 3 == 0 { result.push(".") }
-        result.push(digits[i..i+1])
-    }
-    result
-}
-
-priv fn label(agent: str) -> str {
-    match agent {
-        "Omp" => "Oh My Pi"
-        "CommandCode" => "Command Code"
-        "Hermes" => "Hermes Agent"
-        _ => agent.clone()
-    }
-}
-
 priv fn ink(color: ui.Color, size: f32, face: u8) -> ui.Style {
     ui.Style { color: .Some(color), font: ui.Font { size_pt: size, face } }
 }

@@ -8,6 +8,25 @@ priv fn bar(amount: u64, peak: u64) -> str {
     text
 }
 
+priv fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let result = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { result.push(".") }
+        result.push(digits[i..i+1])
+    }
+    result
+}
+
+priv fn label(agent: str) -> str {
+    match agent {
+        "Omp" => "Oh My Pi"
+        "CommandCode" => "Command Code"
+        "Hermes" => "Hermes Agent"
+        _ => agent.clone()
+    }
+}
+
 @derive(Copy, Eq)
 priv enum Metric { Tokens, Sessions, Cost }
 priv enum Action { Idle, Surface, Layout, Extra, Column(u64), Bucket(str), Select(u64,str), Open(u64), Sort(Metric), Search(str), Group(str), Period(u32), Drill(str), Details(u64), Chart(bool), MapAgents(bool), Order, Compact(bool), Dates, Start(str), End(str), Range, Page(u64), Back, Unknown(bool), Clear, Export, Save(str), Reload }

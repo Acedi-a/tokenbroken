@@ -1,87 +1,60 @@
-# Tokenbroken
+# Tokenbroken Blood
 
-Tokenbroken es un visor de escritorio para consultar **cuántos tokens consumen tus agentes de código y cuál es su coste equivalente de API**. Lee el historial que ya tienes en el equipo, sin cuenta, conexión de red ni servicio en segundo plano. Está hecho con Rust y FLTK para Linux (Wayland y X11).
+¿Cuánto te costaría por API el trabajo de tus agentes de código? Tokenbroken Blood lee los historiales locales de **Codex, Pi, Oh My Pi, Antigravity, OpenCode, Command Code y Hermes Agent**. Puedes comparar tokens, sesiones y costes en el escritorio de Linux o consultar un resumen desde la terminal.
 
-## Versión independiente en Blood
+Esta rama (`blood-version`) contiene la versión experimental en **Blood**. Usa GTK4 y Libadwaita para la interfaz, Cairo para las gráficas y SQLite para su propio índice. Puedes instalarla junto a la versión de Rust de `main`. Para compilar y usar Blood no necesitas Rust ni Cargo.
 
-Esta rama también incluye [Tokenbroken Blood](blood/README.md), con GTK4, Libadwaita, Cairo y un índice SQLite propio. Puedes instalar ambas versiones en paralelo. La arquitectura, las verificaciones y las mediciones de rendimiento están en [`docs/tokenbroken-blood.md`](docs/tokenbroken-blood.md). Desde la raíz del proyecto ejecuta estos comandos para compilar e iniciar la versión Blood en Linux.
+[Guía de uso](blood/README.md) · [Arquitectura](docs/tokenbroken-blood.md#arquitectura) · [Pruebas](docs/tokenbroken-blood.md#compilar-y-probar) · [Rendimiento frente a Rust](docs/tokenbroken-blood.md#rendimiento)
+
+## Instalación en Linux x86-64
+
+Necesitas el compilador Blood (probado con 0.0.25), Clang, Git, las bibliotecas de desarrollo de GTK4, Libadwaita 1.5 o posterior, SQLite con JSON, Cairo y Pango. Para leer sesiones comprimidas de Codex se usa `zstd`.
+
+Si ya tienes Blood, en Arch Linux o CachyOS puedes instalar el resto con este comando.
+
+```sh
+sudo pacman -S --needed clang git gtk4 libadwaita sqlite cairo pango zstd
+```
+
+Desde la raíz de la rama `blood-version`, compila e instala para tu usuario. La primera compilación descarga las dependencias fijadas en [package.lock](blood/package.lock).
 
 ```sh
 ./blood/install.sh
 ~/.local/bin/tokenbroken-blood
 ```
 
-El comando `~/.local/bin/tokenbroken-blood --summary` imprime el resumen sin abrir la interfaz. Las instrucciones que siguen corresponden a la implementación Rust.
+También puedes abrir **Tokenbroken Blood** desde el menú de aplicaciones. Para actualizar, repite la instalación con el código nuevo. Para consultar los totales sin abrir la ventana, ejecuta `~/.local/bin/tokenbroken-blood --summary`.
 
-## Qué puedes consultar
-
-- **Consumo y coste** por agente, proveedor, modelo, proyecto y periodo, con desglose por modelo o por día.
-- **Sesiones de un tramo de la gráfica**: pulsa la gráfica para abrirlas sin perder los filtros activos.
-- **Detalle de tarifas**: pulsa una celda de «Coste» para ver los importes de entrada, salida y caché cuando estén disponibles. «Sin tarifa» permite aislar los registros sin coste conocido.
-- **Exportación a CSV** del desglose actual con sus filtros y orden.
-- **Panel con dos disposiciones**: pulsa «Vista: horizontal» para poner las métricas y la gráfica a la izquierda (40 % del ancho) y el desglose a la derecha (60 %). Vuelve a pulsar el botón para colocar el desglose debajo. La disposición del panel se recuerda al cerrar.
-- **Mapa de modelos**: pulsa «Mapa» para ver los modelos como nodos conectados a su proveedor o agente. Su tamaño refleja los tokens o el coste conocido, según la métrica seleccionada. El mapa respeta los filtros del panel; pasa el cursor sobre un nodo para ver los valores y su porcentaje. Arrastra para moverte, usa la rueda para acercarte o alejarte y haz clic derecho para restablecer la vista.
-
-## Instalación en Linux
-
-Necesitas Rust con Cargo (edición 2024), un compilador C++, CMake, Ninja y las bibliotecas de desarrollo de SQLite, X11, Wayland, Cairo y Pango. Instala también `zstd` si quieres importar los historiales comprimidos de Codex.
-
-Desde la raíz del repositorio:
+### Probar sin instalar
 
 ```sh
-bash scripts/install.sh
+./blood/build.sh
+./blood/tokenbroken --summary
+./blood/run-native.sh
 ```
 
-El instalador compila con `Cargo.lock`, deja el ejecutable en `~/.local/bin/tokenbroken` y añade **Tokenbroken** al menú de aplicaciones de tu usuario. Para actualizarlo, vuelve a ejecutar el mismo comando con el código actualizado.
+## Del consumo total a una sesión
 
-Puedes probarlo sin instalarlo o sacar un resumen de todo el historial desde la terminal:
+1. Elige **Coste** y los últimos **7 días**. Agrupa por proyecto y ordena por importe para localizar el que más gastó.
+2. Pulsa **Ver** en ese proyecto y agrupa por modelo. Pulsa un importe para revisar cuánto corresponde a entrada, salida y caché.
+3. Abre **Gráfica** y selecciona una barra para consultar las sesiones de ese día. En **Mapa** puedes explorar los modelos por proveedor o agente.
+4. Usa **Exportar CSV** para guardar todas las páginas con los filtros y el orden actuales.
 
-```sh
-cargo run --locked --release
-cargo run --locked --release -- --summary
-```
+**Cómo interpretar el coste.** La aplicación prioriza el importe registrado, después la estimación del agente y por último el [catálogo de tarifas](assets/rates.json). Los registros sin precio quedan fuera de la suma. Usa **Sin tarifa** para identificarlos antes de comparar proyectos. El total es una referencia del coste equivalente de API y puede diferir de tu factura.
 
-## Agentes compatibles
+## Datos locales
 
-| Agente | Historial que se lee |
-| --- | --- |
-| Codex | Sesiones actuales y archivadas, incluidas las comprimidas con Zstandard. |
-| Pi | Sesiones JSONL. |
-| Oh My Pi (OMP) | Sesiones JSONL de `~/.omp/agent/sessions` y `~/.omp/profiles/*/agent/sessions`, incluidas las llamadas auxiliares registradas, como la generación de títulos. Aparece separado de Pi. |
-| Antigravity | Bases SQLite de conversación de CLI, IDE y ACP. |
-| OpenCode | Base SQLite e historial JSON de versiones anteriores. |
-| Command Code | Sesiones JSONL de proyectos y sesiones. |
-| Hermes Agent | Resúmenes acumulados por modelo. Las fechas corresponden al inicio del uso de cada resumen. |
+La primera lectura crea `~/.cache/tokenbroken-blood/history-v1.sqlite`. Al pulsar **Actualizar** o volver a abrir la aplicación, Blood reutiliza los registros sin cambios. El índice guarda rutas, identificadores y métricas de uso sin copiar el contenido de las conversaciones. Las preferencias se guardan en `~/.config/tokenbroken-blood/view.json`.
 
-La cobertura depende del formato y de los metadatos que conserve cada agente. Para añadir un directorio de sesiones personalizado de OMP:
+Consulta las [rutas configurables](docs/tokenbroken-blood.md#datos-y-rutas) para cambiar el origen de los historiales o abrir un índice existente en modo de solo lectura.
 
-```sh
-TOKENBROKEN_OMP_SESSION_DIR="$HOME/ruta/a/sesiones" ~/.local/bin/tokenbroken
-```
+## Rendimiento
 
-## Cómo se calculan los costes
+Con **517 sesiones** y la caché ya creada, Blood registró **63,6 MiB de memoria proporcional (PSS)** en reposo. En la misma prueba, Rust con FLTK registró 61,0 MiB y Rust con ajustes de glibc, 51,6 MiB. El PSS reparte la memoria compartida entre los procesos que la usan.
 
-Cuando el historial trae un importe utilizable, se muestra como registrado. En los demás casos, Tokenbroken intenta estimarlo con el [catálogo de tarifas de LiteLLM](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) incluido en la aplicación. Para Codex tiene en cuenta el nivel de velocidad y los tramos de contexto disponibles; para Antigravity utiliza la tarifa del modelo base para las variantes de esfuerzo y enrutamiento.
+En una prueba anterior, la ventana de Blood apareció en **465 ms** frente a 102–104 ms en Rust. Esa prueba también usó una caché preparada. La primera importación de historiales queda fuera de esos tiempos.
 
-Si no hay coste ni tarifa aplicable, la vista muestra **«Sin tarifa»**. Si un total combina registros con y sin coste conocido, se marca como **«Parcial»**. Los importes no sustituyen la factura del proveedor ni reflejan necesariamente el precio de una suscripción.
-
-## Datos locales y preferencias
-
-- El índice se guarda en `~/.cache/tokenbroken/history-v1.sqlite` (o en `XDG_CACHE_HOME`). Contiene metadatos de uso, como rutas, fechas, modelos, contadores y costes; **no copia el contenido de las conversaciones**.
-- Los filtros, el periodo, la métrica y el orden del desglose se guardan en `~/.config/tokenbroken/view.json` (o en `XDG_CONFIG_HOME`). El filtro de proyectos incluye «Sin proyecto» para el historial que no contiene una ruta.
-
-## Desarrollo
-
-```sh
-cargo fmt --check
-cargo test --locked
-```
-
-Para actualizar el catálogo, descarga el JSON de LiteLLM, ejecuta el siguiente comando y vuelve a compilar:
-
-```sh
-python3 scripts/build_rates.py model_prices_and_context_window.json assets/rates.json
-```
+La [guía de rendimiento](docs/tokenbroken-blood.md#rendimiento) detalla las condiciones, el uso de CPU y vídeo, el tamaño de los ejecutables y cómo medir la memoria en tu equipo.
 
 ## Créditos
 

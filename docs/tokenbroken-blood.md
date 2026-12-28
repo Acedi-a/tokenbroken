@@ -1,8 +1,8 @@
 # Tokenbroken Blood
 
-Documentación técnica de la versión Blood de Tokenbroken: qué se construyó, cómo está organizada, cómo se usa, cómo se verificó y qué rendimiento ofrece frente a la implementación Rust.
+[Instalación rápida](../README.md) · [Guía de uso](../blood/README.md) · [Arquitectura](#arquitectura) · [Verificación](#verificación-realizada) · [Rendimiento](#rendimiento)
 
-Tokenbroken original permanece en `src/` (Rust + FLTK). La rama `blood-version` añade una implementación independiente en `blood/` que lee los mismos historiales, calcula los mismos totales y se instala en paralelo como `tokenbroken-blood`.
+Esta guía describe la implementación de `blood/` en la rama `blood-version`. El programa se instala como `tokenbroken-blood` y mantiene su propio índice. La implementación Rust con FLTK de `src/` sirve como referencia para comparar los informes y el consumo de recursos.
 
 ## Por qué Blood
 
@@ -15,7 +15,7 @@ La interfaz se construyó con **Blood Native** (GTK4 + Libadwaita) y **Cairo** p
 - El panel principal, los iconos, las barras, la tabla, la gráfica y los totales se dibujan con Cairo sobre un área propia.
 - Dos ventanas secundarias independientes dibujan con Cairo la gráfica ampliada y el mapa de modelos.
 
-Se descartó el renderizado por GPU (WGPU) porque no aportaba nada visual y añadía memoria de vídeo y dependencias (Vulkan/Wayland/XCB). Con Cairo todo el dibujo ocurre en CPU y no se reserva VRAM.
+Se descartó el renderizado por GPU (WGPU) porque no aportaba nada visual y añadía memoria de vídeo y dependencias (Vulkan/Wayland/XCB). Cairo dibuja en CPU y en las pruebas no se detectó VRAM atribuida al proceso.
 
 ## Hitos de la implementación
 
@@ -123,7 +123,7 @@ GSK_RENDERER=ngl ./blood/run-native.sh
 - Caché: `~/.cache/tokenbroken-blood/history-v1.sqlite` (respeta `XDG_CACHE_HOME`). Guarda metadatos de uso, rutas e identificadores; no copia el contenido de las conversaciones. Es compatible con los índices v1 de Rust y Blood.
 - Preferencias: `~/.config/tokenbroken-blood/view.json` (respeta `XDG_CONFIG_HOME`).
 - Instalación: `$XDG_DATA_HOME/tokenbroken-blood` (respeta `XDG_DATA_HOME`).
-- Catálogo de tarifas: `assets/rates.json` en la raíz o el instalado; `TOKENBROKEN_RATES` permite indicar otro.
+- Catálogo de tarifas: `assets/rates.json` en la raíz o el instalado. Para probar otro catálogo, usa `TOKENBROKEN_RATES=/ruta/tarifas.json ./blood/run-native.sh`. El lanzador instalado fija su propia ruta.
 - Rutas alternativas de agentes: `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `TOKENBROKEN_OMP_SESSION_DIR`, `OPENCODE_DATA_DIR`, `ANTIGRAVITY_DATA_DIR`, `T3CODE_HOME` y `HERMES_HOME`.
 - Índice alternativo de solo lectura: se pasa como argumento al panel o después de `--summary`.
 
@@ -181,17 +181,57 @@ Las pruebas interactivas se hicieron sobre Hyprland con entrada XWayland (`GDK_B
 
 ## Rendimiento
 
-### Metodología
+Las dos pruebas responden a preguntas distintas. Para estimar la memoria en reposo, usa la medición del 28 de diciembre. Para comparar el tiempo hasta que aparece la ventana, usa la prueba original. Las dos parten de una caché ya creada. Ninguna mide cuánto tarda Blood en importar por primera vez todo el historial.
+
+
+### Consumo en reposo del 28 de diciembre de 2026
+
+**Blood usó 2,6 MiB más de RAM proporcional que Rust normal y 12,0 MiB más que Rust optimizado.** El PSS reparte las páginas compartidas entre los procesos que las usan. El RSS las cuenta completas en cada proceso.
+
+| Configuración | RSS | PSS | PSS anónimo | CPU en 2 s (ticks, mediana) | VRAM detectada por proceso |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Rust + FLTK | 81,6 MiB | 61,0 MiB | 51,5 MiB | 5 | Ninguna |
+| Rust + FLTK optimizado | 71,3 MiB | **51,6 MiB** | 43,0 MiB | 1 | Ninguna |
+| Blood + GTK4/Cairo | 100,2 MiB | 63,6 MiB | **40,5 MiB** | 0 | Ninguna |
+
+Blood tuvo el menor PSS anónimo, unos 11 MiB por debajo de Rust normal. Las dos configuraciones de Rust usaron el mismo binario de lanzamiento. La optimizada aplicó los ajustes de glibc del lanzador de Blood (`MALLOC_TRIM_THRESHOLD_=0` y `MALLOC_MMAP_THRESHOLD_=131072`). FLTK siguió a cargo del dibujo en ambas.
+
+Se hicieron tres ejecuciones por configuración en Hyprland, con copias de las cachés precalentadas, 517 sesiones, vista en columnas y métrica Tokens. La tabla muestra la mediana de las tres ejecuciones. En cada una se esperaron 2,5 s y se tomó la mediana de cuatro lecturas de `smaps_rollup` separadas 0,5 s. Se midió la CPU con `/proc/<pid>/stat` a 100 ticks por segundo. La ventana flotante midió 1251 × 940 en siete ejecuciones, 1349 × 766 en una de Rust normal y 1252 × 940 en una de Rust optimizado. Estas diferencias y el cambio de vista limitan la comparación con la prueba original.
+
+#### Memoria de vídeo y redimensionamiento
+
+En la GeForce GTX 1060 de 6 GB, `nvidia-smi` no mostró ninguno de los tres procesos de la tabla. En dos pruebas separadas de Blood con OpenGL y ventana de 931 × 1002, sí registró **27 MiB de VRAM** por ejecución. Estas mediciones excluyen el consumo del compositor.
+
+Con Cairo, el PSS pasó de 61,87 MiB a 65,36 MiB tras 120 redimensionamientos y bajó a 63,77 MiB después de 20 s en reposo. GDK emitió avisos de sincronización de fotogramas. La prueba fue breve y no permite descartar fugas a largo plazo.
+
+### Cómo medir la memoria de Blood en Linux
+
+Compila con `./blood/build.sh` y abre `./blood/run-native.sh` una vez para crear el índice. Cierra la ventana cuando termine la importación. Desde la raíz del repositorio, ejecuta este bloque y deja el panel en reposo.
+
+```sh
+./blood/run-native.sh &
+pid=$!
+sleep 2.5
+for muestra in 1 2 3 4; do
+    awk '/^(Rss|Pss|Pss_Anon|Pss_File):/ {printf "%s %.2f MiB  ", $1, $2 / 1024}
+         END {print ""}' "/proc/$pid/smaps_rollup"
+    sleep 0.5
+done
+```
+
+Cada línea corresponde a una lectura del proceso de la interfaz. Si la ventana aún estaba cargando, repite el muestreo cuando se estabilice. Para comparar configuraciones, mantén iguales el historial, la vista, el tamaño de ventana y las demás aplicaciones abiertas. Calcula la mediana de cada columna y repite el procedimiento en tres arranques. Compara las medianas de esos tres resultados.
+
+### Metodología de la prueba original
 
 - Misma instantánea de historiales y catálogo de tarifas para las tres ejecuciones.
 - Cachés precalentadas (lectura incremental; el arranque mide interfaz + consulta, no importación completa).
 - Ventana acoplada de 1251×1362, historial completo, disposición en columnas, métrica Coste y orden por Tokens descendente.
 - Arranque: tiempo desde el lanzamiento del proceso hasta que Hyprland registra la ventana mapeada, con sondeo cada 20 ms.
 - Memoria: mediana de cuatro muestras de `/proc/<pid>/smaps_rollup` separadas 0,5 s, tomadas tras 2,5 s en reposo. RSS y PSS en MiB.
-- Blood y «Rust optimizado» usan `GSK_RENDERER=cairo` y los ajustes de glibc anteriores. «Rust normal» no aplica esos ajustes.
+- Blood usa `GSK_RENDERER=cairo`. Blood y «Rust optimizado» aplican los dos ajustes de glibc anteriores. Las dos variantes de Rust dibujan con FLTK.
 - Sin GPU dedicada en uso (`nvidia-smi` no muestra proceso); Blood no reportó VRAM detectada.
 
-### Resultados
+### Resultados de la prueba original
 
 | Versión | RSS | PSS | PSS anónimo | PSS archivo | VRAM | Arranque |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -206,26 +246,26 @@ Tamaño de los ejecutables:
 | `target/release/tokenbroken` (Rust) | 4.226.744 | 4,03 |
 | `blood/.blood/native` (Blood) | 1.190.920 | 1,14 |
 
-El binario de Blood es un 71,8 % más pequeño (unas 3,5 veces menor).
+El ejecutable gráfico de Blood ocupa un 71,8 % menos. La comparación excluye la consola de Blood, las bibliotecas dinámicas, los recursos y el índice SQLite.
 
-### Interpretación
+### Interpretación de la prueba original
 
 - **PSS:** Blood usa 63,4 MiB frente a 74,3 MiB de Rust normal (14,7 % menos) y 54,3 MiB de Rust optimizado (16,8 % más, 9,1 MiB de diferencia).
-- **Memoria anónima:** Blood necesita 39,4 MiB, menos que Rust normal (64,7) y que Rust optimizado (44,7). La mayor parte del PSS de Blood son bibliotecas GTK4/Libadwaita compartidas mapeadas como archivo (20,8 MiB frente a 6,0 MiB de Rust).
+- **Memoria anónima:** Blood necesita 39,4 MiB, menos que Rust normal (64,7) y que Rust optimizado (44,7). Blood tiene un PSS de archivos mayor, que incluye bibliotecas compartidas de GTK4/Libadwaita (20,8 MiB frente a 6,0 MiB de Rust).
 - **RSS:** Blood marca 101,2 MiB porque incluye bibliotecas compartidas que el kernel puede recuperar; el PSS es la medida más justa para comparar y deja a Blood entre las dos configuraciones de Rust.
-- **VRAM:** ninguna. El dibujo Cairo se hace en CPU; la variante WGPU anterior sí reservaba memoria de vídeo.
-- **Arranque:** Blood tarda unos 465 ms frente a 102-104 ms (4,5 veces más). Es el precio de inicializar GTK4/Libadwaita y la consulta en Blood, no de la lectura de historiales.
+- **VRAM:** ninguna detectada por proceso. El dibujo Cairo se hace en CPU; la variante WGPU anterior sí reservaba memoria de vídeo.
+- **Arranque:** Blood tarda unos 465 ms frente a 102-104 ms (4,5 veces más). La medición incluye la consulta y la inicialización de la interfaz. No se cronometró cada etapa por separado.
 - **Consumo en reposo:** ambos procesos midieron 0 ticks de CPU durante la observación.
 
 ## Límites y trabajo futuro
 
-- El arranque de GTK4/Libadwaita es el principal coste frente a Rust/FLTK; reducir librerías cargadas o retrasar su inicialización es la vía natural para acercarlo.
-- La memoria compartida de GTK4 marca la diferencia de PSS frente a Rust optimizado; el consumo privado de Blood ya es menor.
+- Para localizar el origen de la diferencia de arranque falta medir por separado la lectura del índice, la construcción del informe y la creación de la ventana.
+- El PSS anónimo de Blood fue menor en ambas pruebas. Para cuantificar la memoria privada habría que medir también las páginas privadas de cada proceso.
 - La interfaz se probó sobre Hyprland; otros compositores Wayland y X11 deberían funcionar por ser GTK4 estándar, pero no se han verificado en este equipo.
 - La exportación CSV se apoya en el selector de archivo del escritorio; el contenido y las reglas de exportación están cubiertos por pruebas automáticas.
 
 ## Referencias
 
 - [`blood/README.md`](../blood/README.md): uso y funcionalidades de Tokenbroken Blood.
-- [`README.md`](../README.md): documentación de Tokenbroken original en Rust.
+- [`README.md`](../README.md): instalación rápida y ejemplo de consulta en Blood.
 - [`blood/package.blood`](../blood/package.blood): dependencias y fuentes C que integra la compilación.

@@ -137,8 +137,11 @@ pub fn load_history(custom: Option<str>) -> Option<History> needs { Storage, std
     let cache = std.sys.Env.var("XDG_CACHE_HOME") ?? "$home/.cache"
     let root = "$cache/tokenbroken-blood"
     if custom.is_none() && !scan(home,root) {
-        std.sys.Stdio.eprintln("No se pudo actualizar el índice de Blood.")
-        return .None
+        if !(std.sys.Fs.exists("$root/history-v1.sqlite") ?? false) {
+            std.sys.Stdio.eprintln("No se pudo actualizar el índice de Blood.")
+            return .None
+        }
+        std.sys.Stdio.eprintln("Se conserva el índice anterior de Blood.")
     }
     let path = custom ?? "$root/history-v1.sqlite"
     let .Some(data_rows) = query(path,"SELECT CAST(usage AS TEXT) FROM files ORDER BY path") else {
@@ -157,9 +160,35 @@ pub fn load_history(custom: Option<str>) -> Option<History> needs { Storage, std
         std.sys.Stdio.eprintln("Catálogo de tarifas incompatible.")
         return .None
     }
-    let .Ok(report) = try history(data_rows, pricing) else {
-        std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
-        return .None
+    let report = match try history(data_rows, pricing) {
+        .Ok(report) => report
+        .Err(_) => {
+            if custom.is_some() {
+                std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
+                return .None
+            }
+            std.sys.Stdio.eprintln("El índice está corrupto; se reconstruye.")
+            for suffix in ["", "-wal", "-shm"] {
+                if std.sys.Fs.exists("$root/history-v1.sqlite$suffix") ?? false {
+                    std.sys.Fs.remove("$root/history-v1.sqlite$suffix") catch {
+                        std.sys.IoError { .. } => std.sys.Stdio.eprintln("No se pudo eliminar el índice corrupto.")
+                    }
+                }
+            }
+            if !scan(home, root) {
+                std.sys.Stdio.eprintln("No se pudo reconstruir el índice de Blood.")
+                return .None
+            }
+            let .Some(rebuilt_rows) = query(path,"SELECT CAST(usage AS TEXT) FROM files ORDER BY path") else {
+                std.sys.Stdio.eprintln("No se pudo leer el índice reconstruido.")
+                return .None
+            }
+            let .Ok(rebuilt) = try history(rebuilt_rows, pricing) else {
+                std.sys.Stdio.eprintln("El índice contiene registros incompatibles.")
+                return .None
+            }
+            rebuilt
+        }
     }
     let prepared = move report
     prepare_dates(mut prepared)

@@ -566,23 +566,29 @@ static gboolean click(GtkEventControllerLegacy *ctl,GdkEvent *event,gpointer dat
     GdkEventType type=gdk_event_get_event_type(event);
     if(type!=GDK_BUTTON_PRESS&&type!=GDK_BUTTON_RELEASE)return FALSE;
     if(gdk_button_event_get_button(event)!=GDK_BUTTON_PRIMARY)return FALSE;
-    if(ui.popover&&gtk_widget_get_visible(ui.popover))return FALSE;
-    double sx,sy;gdk_event_get_position(event,&sx,&sy);
+    gboolean release=type==GDK_BUTTON_RELEASE;
+    if(release)ui.pressed=FALSE;
+    double sx=0,sy=0;
+    if(!gdk_event_get_position(event,&sx,&sy)||(ui.popover&&gtk_widget_get_visible(ui.popover))){
+        if(release&&ui.dragging){ui.dragging=FALSE;gtk_widget_queue_draw(ui.area);}
+        return FALSE;
+    }
     GtkWidget *root=GTK_WIDGET(gtk_widget_get_root(ui.area));
     // Let dialogs, menus and native controls above the surface handle their own clicks.
     GtkWidget *picked=root?gtk_widget_pick(root,sx,sy,GTK_PICK_DEFAULT):NULL;
-    if(picked!=ui.area)return FALSE;
     graphene_point_t zero=GRAPHENE_POINT_INIT(0,0),offset=zero;
     if(root)gtk_widget_compute_point(ui.area,root,&zero,&offset);
     double x=sx-offset.x,y=sy-offset.y;
-    if(x<0||y<0||x>=gtk_widget_get_width(ui.area)||y>=gtk_widget_get_height(ui.area))return FALSE;
+    if(picked!=ui.area||x<0||y<0||x>=gtk_widget_get_width(ui.area)||y>=gtk_widget_get_height(ui.area)){
+        if(release&&ui.dragging){ui.dragging=FALSE;gtk_widget_queue_draw(ui.area);}
+        return FALSE;
+    }
     ui.mx=x;ui.my=y;
     if(type==GDK_BUTTON_PRESS){
         ui.pressed=TRUE;ui.dragging=FALSE;ui.press_x=x;ui.press_y=y;ui.drag_origin=ui.scroll;
         gtk_widget_grab_focus(ui.button);
         return TRUE;
     }
-    ui.pressed=FALSE;
     if(ui.dragging){ui.dragging=FALSE;gtk_widget_queue_draw(ui.area);return TRUE;}
     Hit *h=target(x,y);
     if(h)activate(h);
@@ -613,6 +619,8 @@ static GtkWidget *find(GtkWidget *w,const char *type){
 // Keep native.run in charge of the window, event dispatch, dialogs and lifecycle.
 // Replace just the stable keyed button's child with the custom drawing surface.
 static gboolean attach(gpointer data){
+    static int attempts;
+    if(ui.area)return G_SOURCE_REMOVE;
     GList *tops=gtk_window_list_toplevels();
     GtkWidget *win=NULL;
     for(GList *t=tops;t;t=t->next){
@@ -620,8 +628,15 @@ static gboolean attach(gpointer data){
         if(ui.button){win=t->data;break;}
     }
     g_list_free(tops);
-    if(!ui.button)return G_SOURCE_CONTINUE;
+    if(!ui.button){
+        ui.scheduled=FALSE;
+        if(++attempts<120){ui.scheduled=TRUE;g_timeout_add(25,attach,NULL);}
+        return G_SOURCE_REMOVE;
+    }
+    attempts=0;
     ui.scheduled=FALSE;
+    if(ui.hits)g_array_free(ui.hits,TRUE);
+    if(ui.icons)g_hash_table_destroy(ui.icons);
     ui.hits=g_array_new(FALSE,FALSE,sizeof(Hit));
     ui.icons=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,g_object_unref);
     gtk_widget_add_css_class(win,"tokenbroken");

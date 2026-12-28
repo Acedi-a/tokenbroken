@@ -25,12 +25,18 @@ static int open_path(const char *path, size_t n, sqlite3 **db, int flags) {
         *db = NULL;
         return 0;
     }
-    sqlite3_busy_timeout(*db, 750);
-    sqlite3_db_config(*db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);
+    if (sqlite3_busy_timeout(*db, 750) != SQLITE_OK ||
+        sqlite3_db_config(*db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL) != SQLITE_OK) {
+        sqlite3_close(*db);
+        *db = NULL;
+        return 0;
+    }
     return 1;
 }
 
 uint32_t tb_begin(const char *path, size_t n) {
+    if (cache)
+        return 0;
     mode_t old = umask(0077);
     int ok = open_path(path, n, &cache, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
     umask(old);
