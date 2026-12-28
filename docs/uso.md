@@ -56,4 +56,4 @@ blood lint
 ./tests/index.sh
 ```
 
-La prueba de integración usa una carpeta temporal sin historiales personales. Para comparar con el primer prototipo gráfico ejecuta `./build-ui.sh` y `./.blood/panel`. Esa variante experimental solo muestra tokens y sesiones por agente. Necesita Vulkan, Bubblewrap, curl, unzip y los encabezados de Wayland, XCB y xkbcommon. El script descarga y verifica wgpu-native 29.0.1.1 en `.blood/wgpu`. El instalador normal no lo utiliza.
+La prueba de integración usa una carpeta temporal sin historiales personales. Para comparar con el primer prototipo gráfico ejecuta `./scripts/build-ui.sh` y `./.blood/panel`. Esa variante experimental solo muestra tokens y sesiones por agente. Necesita Vulkan, Bubblewrap, curl, unzip y los encabezados de Wayland, XCB y xkbcommon. El script descarga y verifica wgpu-native 29.0.1.1 en `.blood/wgpu`. El instalador normal no lo utiliza.

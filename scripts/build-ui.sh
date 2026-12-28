@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
 prefix="$PWD/.blood/wgpu"
 if [[ ! -f "$prefix/include/webgpu/wgpu.h" || ! -f "$prefix/include/webgpu/webgpu.h" || ! -f "$prefix/lib/libwgpu_native.so" ]]; then
@@ -13,6 +13,6 @@ if [[ ! -f "$prefix/include/webgpu/wgpu.h" || ! -f "$prefix/include/webgpu/webgp
 fi
 # Blood 0.0.25 only accepts external UI headers under system include paths.
 # Mount them for this build alone, without changing /usr/local.
-export BLOOD_CC="$PWD/wgpu-cc"
+export BLOOD_CC="$PWD/scripts/wgpu-cc"
 bwrap --bind / / --dev-bind /dev /dev --ro-bind "$prefix/include" /usr/local/include -- \
     blood build tokenbroken.gui.main -o .blood/panel "$@"

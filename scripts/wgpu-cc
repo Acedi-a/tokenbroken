@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
-prefix="$(dirname "$(realpath "$0")")/.blood/wgpu"
+prefix="$(dirname "$(realpath "$0")")/../.blood/wgpu"
 exec clang -DUI_LINUX_HAS_WGPU=1 -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"

@@ -2,7 +2,7 @@
 
 [Instalación rápida](../README.md) · [Guía de uso](uso.md) · [Arquitectura](#arquitectura) · [Verificación](#verificación-realizada) · [Rendimiento](#rendimiento)
 
-Esta guía describe la implementación de la raíz del repositorio en la rama `blood-version`. El programa se instala como `tokenbroken-blood` y mantiene su propio índice. La implementación Rust con FLTK de la rama `main` sirve como referencia para comparar los informes y el consumo de recursos.
+Esta guía describe la implementación de `src/` en la rama `blood-version`. El programa se instala como `tokenbroken-blood` y mantiene su propio índice. La implementación Rust con FLTK de la rama `main` sirve como referencia para comparar los informes y el consumo de recursos.
 
 ## Por qué Blood
 
@@ -33,12 +33,12 @@ Se descartó el renderizado por GPU (WGPU) porque no aportaba nada visual y aña
 Historiales de los agentes
         │
         ▼
-Núcleo Blood (*.blood)
+Núcleo Blood (src/history y src/usage)
   lectores, caché SQLite, tarifas, filtros, informes
         │
         │  instantánea del informe (filas, agentes, muestras, opciones)
         ▼
-native.blood + GTK4/Libadwaita
+src/ui/native.blood + GTK4/Libadwaita
         │
         ├── surface.c   Panel principal Cairo, iconos, popovers GTK, diálogo de detalle
         ├── charts.c    Ventanas Cairo de gráfica ampliada y mapa de modelos
@@ -47,16 +47,16 @@ native.blood + GTK4/Libadwaita
 
 Toda la lógica y el estado de la aplicación viven en Blood. Los archivos C son una capa fina de presentación e integración con el sistema:
 
-- `surface.c` dibuja el panel principal con Cairo a partir de una instantánea que envía Blood: cabecera, resumen por agente, gráfica de líneas, totales, tabla paginada, barras e iconos. También crea los popovers de menús y fechas, la fila nativa de filtros extra, el diálogo de detalle y captura los eventos de puntero y teclado.
-- `charts.c` gestiona las ventanas GTK4 con Cairo para la gráfica ampliada (barras por día u hora) y el mapa de modelos (nodos, etiquetas, desplazamiento, zoom, selección).
-- `storage.c` abre SQLite en modo lectura para las bases de los agentes, abre la caché privada en lectura/escritura y expone el reloj local.
-- `native.blood` y `surface.blood` conectan mensajes, preferencias, ventanas, acciones y la instantánea del informe con esos archivos C.
-- `report.blood` construye filtros, agrupaciones, totales, muestras de la gráfica y el mapa.
+- [`src/ffi/surface.c`](../src/ffi/surface.c) dibuja el panel principal con Cairo a partir de una instantánea que envía Blood: cabecera, resumen por agente, gráfica de líneas, totales, tabla paginada, barras e iconos. También crea los popovers de menús y fechas, la fila nativa de filtros extra, el diálogo de detalle y captura los eventos de puntero y teclado.
+- [`src/ffi/charts.c`](../src/ffi/charts.c) gestiona las ventanas GTK4 con Cairo para la gráfica ampliada (barras por día u hora) y el mapa de modelos (nodos, etiquetas, desplazamiento, zoom, selección).
+- [`src/ffi/storage.c`](../src/ffi/storage.c) abre SQLite en modo lectura para las bases de los agentes, abre la caché privada en lectura/escritura y expone el reloj local.
+- [`src/ui/native.blood`](../src/ui/native.blood) y [`src/ui/surface.blood`](../src/ui/surface.blood) conectan mensajes, preferencias, ventanas, acciones y la instantánea del informe con esos archivos C.
+- [`src/usage/report.blood`](../src/usage/report.blood) construye filtros, agrupaciones, totales, muestras de la gráfica y el mapa.
 - El resto de módulos Blood implementa descubrimiento de rutas, lectores de cada agente, importación incremental, precios, CSV, preferencias y pruebas.
 
 ### Decisión de interacción del panel Cairo
 
-Blood Native aloja el área de dibujo dentro de un `GtkButton`. Ese botón capturaba las pulsaciones antes que el área y hacía que ningún clic dibujado funcionara. La solución en `surface.c`:
+Blood Native aloja el área de dibujo dentro de un `GtkButton`. Ese botón capturaba las pulsaciones antes que el área y hacía que ningún clic dibujado funcionara. La solución en [`src/ffi/surface.c`](../src/ffi/surface.c):
 
 1. Un controlador de eventos de ventana en fase de captura recibe pulsación, movimiento con botón pulsado y liberación.
 2. Comprueba con `gtk_widget_pick` que el evento corresponde realmente al área Cairo; si pertenece a un diálogo, popover u otro control nativo, lo devuelve a GTK sin consumirlo.
@@ -147,7 +147,7 @@ blood lint
 - `./build.sh`: compila `tokenbroken` (consola) y `.blood/native` (interfaz GTK4/Cairo).
 - `./tests/index.sh`: prueba de integración con una carpeta temporal sin historiales personales: caché incremental, enlaces, privacidad, actualización y eliminación de fuentes.
 
-La variante experimental WGPU (`./build-ui.sh` y `./.blood/panel`) se conserva solo para comparar; no forma parte del instalador ni de esta documentación de uso.
+La variante experimental WGPU (`./scripts/build-ui.sh` y `./.blood/panel`) se conserva solo para comparar; no forma parte del instalador ni de esta documentación de uso.
 
 ## Verificación realizada
 

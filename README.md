@@ -9,11 +9,26 @@ Esta rama (`blood-version`) contiene la versión experimental en **Blood**. Usa 
 ## Clonar esta versión
 
 ```sh
-git clone --branch blood-version --single-branch --depth 1 URL_DEL_REPOSITORIO tokenbroken-blood
+git clone --branch blood-version --single-branch --depth 1 https://github.com/Acedi-a/tokenbroken.git tokenbroken-blood
 cd tokenbroken-blood
 ```
 
-Sustituye `URL_DEL_REPOSITORIO` por la URL de clonación. El código Blood, los scripts y los recursos están en la raíz de esta rama. Para obtener la versión Rust, clona `main` en otro directorio.
+Para usar la versión Rust, clona la [rama principal](https://github.com/Acedi-a/tokenbroken/tree/main) en otro directorio.
+
+## Organización del proyecto
+
+| Ruta | Contenido |
+| --- | --- |
+| [src/main.blood](src/main.blood) | Entrada de la consola |
+| [src/history/](src/history/) | Descubrimiento de historiales, lectores e índice local |
+| [src/usage/](src/usage/) | Tarifas, filtros, agrupaciones e informes |
+| [src/ui/](src/ui/) | Panel GTK, gráficas, preferencias y exportación CSV |
+| [src/ffi/](src/ffi/) | Integración en C con GTK, Cairo y SQLite |
+| [assets/](assets/) | Iconos y catálogo de tarifas |
+| [scripts/](scripts/) | Generación del catálogo y prototipo WGPU |
+| [tests/](tests/) | Pruebas de integración con historiales temporales |
+
+Las pruebas unitarias `*_tests.blood` se guardan junto a los módulos que verifican. Ejecuta los comandos de compilación y prueba desde la raíz del repositorio.
 
 ## Instalación en Linux x86-64
 

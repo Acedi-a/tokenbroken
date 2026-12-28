@@ -5,7 +5,7 @@ Package {
     ffi: Ffi {
         symbols: ["tb_*"]
         linux: Link {
-            c_sources: ["storage.c", "charts.c", "surface.c"]
+            c_sources: ["src/ffi/storage.c", "src/ffi/charts.c", "src/ffi/surface.c"]
             c_flags: ["-std=gnu17", "-I/usr/include/gtk-4.0", "-I/usr/include/glib-2.0", "-I/usr/lib/glib-2.0/include", "-I/usr/include/pango-1.0", "-I/usr/include/harfbuzz", "-I/usr/include/cairo", "-I/usr/include/gdk-pixbuf-2.0", "-I/usr/include/graphene-1.0", "-I/usr/lib/graphene-1.0/include", "-I/usr/lib/x86_64-linux-gnu/glib-2.0/include", "-I/usr/lib/x86_64-linux-gnu/graphene-1.0/include"]
             libs: ["sqlite3", "gtk-4", "gdk_pixbuf-2.0", "glib-2.0", "gobject-2.0", "cairo", "pangocairo-1.0", "pango-1.0", "m"]
         }
