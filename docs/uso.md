@@ -6,11 +6,12 @@ La arquitectura, las pruebas, la comparación con Rust y las mediciones de memor
 
 ## Compilar e instalar
 
-Se ha probado con Blood 0.0.25, Clang, Git, GTK4, Libadwaita 1.5 o posterior, SQLite con JSON, Pango y Cairo. Se necesitan los encabezados de desarrollo. En CachyOS o Arch instala `clang git gtk4 libadwaita sqlite cairo pango zstd`. El lector de sesiones comprimidas de Codex usa el ejecutable `zstd`. Blood descarga las dependencias fijadas en `package.lock` durante la primera compilación.
+Se ha probado con Blood 0.0.25, Clang, Git, GTK4, Libadwaita 1.5 o posterior, SQLite con JSON, Pango y Cairo. Se necesitan los encabezados de desarrollo. En CachyOS o Arch instala `clang git gtk4 libadwaita sqlite cairo pango zstd`. El lector de sesiones comprimidas de Codex usa el ejecutable `zstd`. Usa `blood pkg fetch` para descargar las dependencias fijadas en `package.lock` antes de la primera compilación.
 
 Desde la raíz del repositorio puedes instalar la aplicación para tu usuario.
 
 ```sh
+blood pkg fetch
 ./install.sh
 ~/.local/bin/tokenbroken-blood --summary
 ~/.local/bin/tokenbroken-blood

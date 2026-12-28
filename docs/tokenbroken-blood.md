@@ -91,6 +91,7 @@ sudo pacman -S --needed clang git gtk4 libadwaita sqlite cairo pango zstd
 Desde la raíz del repositorio:
 
 ```sh
+blood pkg fetch
 ./install.sh
 ~/.local/bin/tokenbroken-blood --summary
 ~/.local/bin/tokenbroken-blood

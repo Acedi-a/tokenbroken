@@ -25,9 +25,10 @@ Si ya tienes Blood, en Arch Linux o CachyOS puedes instalar el resto con este co
 sudo pacman -S --needed clang git gtk4 libadwaita sqlite cairo pango zstd
 ```
 
-Desde la raíz de la rama `blood-version`, compila e instala para tu usuario. La primera compilación descarga las dependencias fijadas en [package.lock](package.lock).
+Desde la raíz de la rama `blood-version`, compila e instala para tu usuario. En un equipo nuevo, descarga primero las dependencias fijadas en [package.lock](package.lock) con `blood pkg fetch`.
 
 ```sh
+blood pkg fetch
 ./install.sh
 ~/.local/bin/tokenbroken-blood
 ```
