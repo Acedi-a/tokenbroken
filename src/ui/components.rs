@@ -37,7 +37,7 @@ pub(super) fn build_toolbar(
     add_agent_choices(&mut agent, &icons.borrow());
     agent.set_value(0);
     agent.emit(sender, Message::Agent);
-    filter_bar.fixed(&agent, 142);
+    filter_bar.fixed(&agent, 170);
     let mut provider = choice("Elige el proveedor para limitar la lista de modelos");
     let provider_menu = Rc::new(RefCell::new(ProviderMenu::new()));
     provider.draw({
@@ -51,7 +51,7 @@ pub(super) fn build_toolbar(
     provider.add_choice(ALL_PROVIDERS);
     provider.set_value(0);
     provider.emit(sender, Message::Provider);
-    filter_bar.fixed(&provider, 171);
+    filter_bar.fixed(&provider, 205);
     let mut model = choice("Filtrar por modelo");
     model.add_choice("Todos los modelos");
     model.set_value(0);
@@ -61,7 +61,7 @@ pub(super) fn build_toolbar(
     let mut controls = Flex::default().row();
     controls.set_pad(8);
     let mut period = choice("Periodo del historial");
-    period.add_choice("Últimas 24 h|7 días|30 días|90 días|Todo el historial|Rango personalizado…");
+    period.add_choice(PERIOD_CHOICES);
     set_period(&mut period, initial.period);
     period.emit(sender, Message::Period);
     controls.fixed(&period, 162);
@@ -124,15 +124,15 @@ mod tests {
     fn horizontal_layout_keeps_two_fifths_at_various_widths() {
         for width in [960, 1160, 1279, 1920, 3840] {
             let dashboard = columns_dashboard_width(width);
-            assert!((dashboard * 5 - width * 2).abs() < 5);
-            assert_eq!(dashboard + (width - dashboard), width);
+            assert_eq!(dashboard, width * 2 / 5);
+            assert!(dashboard > 0);
         }
     }
 }
 
 pub(super) fn arrange_body(body: &mut Flex, dashboard: &Frame, layout: Layout) {
     let (direction, size) = match layout {
-        Layout::Stacked => (FlexType::Column, (body.h() - 188).clamp(360, 424)),
+        Layout::Stacked => (FlexType::Column, (body.h() - 196).clamp(360, 500)),
         Layout::Columns => (FlexType::Row, columns_dashboard_width(body.w())),
     };
     body.set_type(direction);
@@ -142,11 +142,8 @@ pub(super) fn arrange_body(body: &mut Flex, dashboard: &Frame, layout: Layout) {
 
 pub(super) fn label_layout(button: &mut Button, layout: Layout) {
     let (label, tooltip) = match layout {
-        Layout::Stacked => ("Vista: horizontal", "Colocar el desglose a la derecha"),
-        Layout::Columns => (
-            "Vista: vertical",
-            "Colocar el desglose debajo de las métricas",
-        ),
+        Layout::Stacked => ("Ver horizontal", "Colocar el desglose a la derecha"),
+        Layout::Columns => ("Ver vertical", "Colocar el desglose debajo de las métricas"),
     };
     button.set_label(label);
     button.set_tooltip(tooltip);
@@ -175,7 +172,7 @@ pub(super) fn dashboard(
         move |frame, event| match event {
             Event::Move | Event::Enter => {
                 let coordinates = (app::event_x(), app::event_y());
-                let plot = drawing::plot_bounds(frame, state.borrow().view.layout);
+                let plot = drawing::plot_bounds(frame, &state.borrow());
                 let next = plot.contains(coordinates).then_some(coordinates.0);
                 if hover.replace(next) != next {
                     frame.redraw();
@@ -189,7 +186,7 @@ pub(super) fn dashboard(
             }
             Event::Push if app::event_button() == 1 => {
                 let state = state.borrow();
-                let bounds = drawing::plot_bounds(frame, state.view.layout);
+                let bounds = drawing::plot_bounds(frame, &state);
                 if bounds.contains((app::event_x(), app::event_y()))
                     && let Some(index) =
                         bounds.bucket_at(app::event_x(), state.report.buckets.len())
@@ -212,17 +209,17 @@ pub(super) fn breakdown_table(
     sender: app::Sender<Message>,
 ) -> Table {
     let mut table_wrap = Flex::default().row();
-    table_wrap.set_margin(14);
+    table_wrap.set_margins(14, 0, 14, 14);
     let mut table = Table::default();
     table.set_frame(FrameType::NoBox);
     table.set_color(color(BG));
     table.set_row_header(false);
     table.set_col_header(true);
-    table.set_col_header_height(29);
+    table.set_col_header_height(33);
     table.set_tooltip("Pulsa un encabezado para ordenar o un importe para ver su tarifa");
     table.set_cols(5);
     table.set_rows(0);
-    table.set_row_height_all(37);
+    table.set_row_height_all(42);
     table.end();
     table_wrap.end();
     table.draw_cell({

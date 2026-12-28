@@ -111,6 +111,20 @@ pub(super) fn fill_choice<T>(
     }
 }
 
+pub(super) const PERIOD_CHOICES: &str =
+    "Últimas 24 h|7 días|30 días|90 días|Todo el historial|Rango personalizado…";
+
+pub(super) fn period_from_choice(value: i32, custom: Option<Period>, previous: Period) -> Period {
+    match value {
+        0 => Period::Hours24,
+        1 => Period::Days7,
+        3 => Period::Days90,
+        4 => Period::All,
+        5 => custom.unwrap_or(previous),
+        _ => Period::Days30,
+    }
+}
+
 pub(super) fn period_index(period: Period) -> i32 {
     match period {
         Period::Hours24 => 0,
@@ -155,4 +169,35 @@ pub(super) fn custom_dates(before: Period) -> Option<Period> {
         "Escribe dos fechas válidas en orden. Por ejemplo: 2026-09-01 a 2026-11-27.",
     );
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn period_choices_round_trip() {
+        for period in [
+            Period::Hours24,
+            Period::Days7,
+            Period::Days30,
+            Period::Days90,
+            Period::All,
+        ] {
+            assert_eq!(
+                period_from_choice(period_index(period), None, Period::Days30),
+                period
+            );
+        }
+        let custom = Period::custom(
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            period_from_choice(period_index(custom), Some(custom), Period::Days30),
+            custom
+        );
+        assert_eq!(period_from_choice(5, None, Period::Days7), Period::Days7);
+    }
 }

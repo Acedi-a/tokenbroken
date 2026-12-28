@@ -22,28 +22,30 @@ pub(in crate::ui) fn table_cell(
                 return;
             };
             let selected = table.is_selected(row, column);
-            fill(
-                r,
-                if selected {
-                    SURFACE
-                } else if row % 2 == 0 {
-                    BG
-                } else {
-                    0x151c21
-                },
-            );
-            hline(r.x, r.bottom() - 1, r.w, 0x28363c);
+            fill(r, if selected { SURFACE } else { BG });
+            hline(r.x, r.bottom() - 1, r.w, LINE);
             draw::push_clip(r.x, r.y, r.w, r.h);
             let totals = row_data.totals;
             match column {
                 0 => {
-                    let mut x = r.x + 10;
+                    let mut x = r.x + 8;
+                    if r.w > 240 {
+                        text(
+                            &(row + 1).to_string(),
+                            Rect::new(x, r.y, 30, r.h),
+                            12,
+                            MUTED,
+                            Font::Helvetica,
+                            Align::Left,
+                        );
+                        x += 30;
+                    }
                     if let Some(agent) = row_data.agent {
-                        icons.draw(agent, x, r.y + 6);
-                        x += 34;
+                        icons.draw_small(agent, x, r.y + 11);
+                        x += 27;
                         text(
                             &row_data.name,
-                            Rect::new(x, r.y + 2, r.right() - x - 8, 17),
+                            Rect::new(x, r.y + 4, r.right() - x - 8, 17),
                             13,
                             FG,
                             Font::Helvetica,
@@ -60,8 +62,8 @@ pub(in crate::ui) fn table_cell(
                                 }
                                 _ => agent.label().to_owned(),
                             },
-                            Rect::new(x, r.y + 19, r.right() - x - 8, 14),
-                            10,
+                            Rect::new(x, r.y + 21, r.right() - x - 8, 14),
+                            11,
                             MUTED,
                             Font::Helvetica,
                             Align::Left,
@@ -82,7 +84,7 @@ pub(in crate::ui) fn table_cell(
                     Rect::new(r.x + 8, r.y, r.w - 18, r.h),
                     13,
                     FG,
-                    Font::Courier,
+                    Font::Helvetica,
                     Align::Right,
                 ),
                 2 => {
@@ -90,17 +92,17 @@ pub(in crate::ui) fn table_cell(
                     let percent = format!("{:.1}%", ratio * 100.0).replace('.', ",");
                     text(
                         &percent,
-                        Rect::new(r.x + 8, r.y + 2, r.w - 18, 19),
+                        Rect::new(r.x + 8, r.y + 5, r.w - 18, 19),
                         12,
                         MUTED,
-                        Font::Courier,
+                        Font::Helvetica,
                         Align::Right,
                     );
                     let w = r.w - 21;
-                    rounded(Rect::new(r.x + 11, r.y + 26, w, 2), 1, LINE);
+                    rounded(Rect::new(r.x + 11, r.y + 29, w, 2), 1, LINE);
                     if ratio > 0.0 {
                         rounded(
-                            Rect::new(r.x + 11, r.y + 26, (w as f64 * ratio).round() as i32, 2),
+                            Rect::new(r.x + 11, r.y + 29, (w as f64 * ratio).round() as i32, 2),
                             1,
                             row_data.agent.map_or(ACCENT, series),
                         );
@@ -110,8 +112,8 @@ pub(in crate::ui) fn table_cell(
                     &totals.price_label(),
                     Rect::new(r.x + 8, r.y, r.w - 18, r.h),
                     13,
-                    ACCENT,
-                    Font::Courier,
+                    FG,
+                    Font::Helvetica,
                     Align::Right,
                 ),
                 _ => text(
@@ -147,10 +149,24 @@ fn table_header(r: Rect, column: Option<BreakdownColumn>, state: &State) {
         .filter(|sort| Some(sort.column) == column);
     let tint = if sort.is_some() { ACCENT } else { MUTED };
     let arrow_width = if column.is_some() { 15 } else { 0 };
-    fill(r, SURFACE);
+    fill(r, BG);
+    hline(r.x, r.bottom() - 1, r.w, LINE);
+    let inset = if column.is_none() && r.w > 240 {
+        text(
+            "#",
+            Rect::new(r.x + 8, r.y, 30, r.h),
+            12,
+            MUTED,
+            Font::Helvetica,
+            Align::Left,
+        );
+        30
+    } else {
+        0
+    };
     text(
         label,
-        Rect::new(r.x + 10, r.y, r.w - 20 - arrow_width, r.h),
+        Rect::new(r.x + 10 + inset, r.y, r.w - 20 - arrow_width - inset, r.h),
         12,
         tint,
         Font::HelveticaBold,

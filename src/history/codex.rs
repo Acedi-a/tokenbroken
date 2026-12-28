@@ -176,10 +176,11 @@ pub(super) fn codex_file(path: &Path) -> Result<Vec<Record>> {
             .stderr(Stdio::null())
             .spawn()
             .context("Se necesita zstd para leer las sesiones comprimidas de Codex")?;
-        let rows = codex(
-            BufReader::new(decoder.stdout.take().expect("decoder pipe")),
-            &session,
-        );
+        let stdout = decoder
+            .stdout
+            .take()
+            .context("No se pudo leer la salida de zstd")?;
+        let rows = codex(BufReader::new(stdout), &session);
         let status = decoder.wait()?;
         anyhow::ensure!(
             status.success(),

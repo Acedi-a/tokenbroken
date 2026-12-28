@@ -116,12 +116,7 @@ impl ProviderMenu {
 
         // FLTK stores an image with each native entry. Keep the entries when the agent changes.
         if added {
-            self.keys.sort_by_key(|key| {
-                (
-                    key == "unknown",
-                    usage::provider_label(key).to_ascii_lowercase(),
-                )
-            });
+            self.keys.sort_by_key(|key| usage::provider_sort_key(key));
             fill_choice(choice, ALL_PROVIDERS, &self.keys, |key| {
                 format!("  {}", usage::provider_label(key))
             });
@@ -159,7 +154,12 @@ impl ProviderMenu {
 }
 
 fn provider_icon(key: &str) -> Option<RgbImage> {
+    provider_logo(key, ICON_SIZE)
+}
+
+pub(super) fn provider_logo(key: &str, size: i32) -> Option<RgbImage> {
     let source = match key {
+        "generic" => include_str!("../../assets/providers/generic.svg"),
         "anthropic" => include_str!("../../assets/providers/anthropic.svg"),
         "antigravity-acp" => include_str!("../../assets/providers/antigravity-color.svg"),
         "baidu" => include_str!("../../assets/providers/baidu-color.svg"),
@@ -179,16 +179,20 @@ fn provider_icon(key: &str) -> Option<RgbImage> {
         "z-ai" => include_str!("../../assets/providers/zai.svg"),
         "opencode" => {
             let image = PngImage::from_data(include_bytes!("../../assets/opencode.png")).ok()?;
-            return image.copy_sized(ICON_SIZE, ICON_SIZE).to_rgb().ok();
+            return image.copy_sized(size, size).to_rgb().ok();
         }
         _ => return None,
     };
-    svg(source)
+    sized_svg(source, size)
 }
 
 fn svg(source: &str) -> Option<RgbImage> {
+    sized_svg(source, ICON_SIZE)
+}
+
+fn sized_svg(source: &str, size: i32) -> Option<RgbImage> {
     let mut svg = SvgImage::from_data(&source.replace("currentColor", "#eaf2ef")).ok()?;
-    svg.scale(ICON_SIZE, ICON_SIZE, true, true);
+    svg.scale(size, size, true, true);
     svg.normalize();
     svg.to_rgb().ok()
 }

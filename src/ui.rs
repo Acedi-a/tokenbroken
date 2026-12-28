@@ -36,14 +36,14 @@ use std::rc::Rc;
 use std::thread;
 use storage::{Layout, View};
 
-const BG: u32 = 0x11171b;
-const BAR: u32 = 0x182126;
-const PANEL: u32 = 0x172025;
-const SURFACE: u32 = 0x212d34;
-const LINE: u32 = 0x34444a;
-const FG: u32 = 0xeaf2ef;
-const MUTED: u32 = 0xa0b4b7;
-const ACCENT: u32 = 0xa8e8c7;
+const BG: u32 = 0x060606;
+const BAR: u32 = 0x0b0b0b;
+const PANEL: u32 = 0x101010;
+const SURFACE: u32 = 0x151515;
+const LINE: u32 = 0x242424;
+const FG: u32 = 0xf3f3f3;
+const MUTED: u32 = 0xa5a5a5;
+const ACCENT: u32 = 0x89d8c2;
 const APP_ID: &str = "app.tokenbroken.Tokenbroken";
 const TOOLBAR_HEIGHT: i32 = 92;
 const ALL_PROJECTS: &str = "Todos los proyectos";
@@ -137,9 +137,23 @@ fn scan_async(sender: std::sync::mpsc::Sender<Result<History, String>>) {
 
 pub fn run() -> anyhow::Result<()> {
     let application = app::App::default().with_scheme(app::Scheme::Gtk);
-    app::background(17, 23, 27);
-    app::background2(33, 45, 52);
-    app::foreground(234, 242, 239);
+    let (r, g, b) = color(BG).to_rgb();
+    app::background(r, g, b);
+    let (r, g, b) = color(SURFACE).to_rgb();
+    app::background2(r, g, b);
+    let (r, g, b) = color(FG).to_rgb();
+    app::foreground(r, g, b);
+    // Cairo/Pango uses a style suffix, Xft uses a prefix.
+    if app::get_font(Font::HelveticaBold).ends_with(" Bold") {
+        Font::set_font(Font::Helvetica, "Adwaita Sans,Inter,sans-serif");
+        Font::set_font(Font::HelveticaBold, "Adwaita Sans,Inter,sans-serif Bold");
+        Font::set_font(Font::Courier, "Adwaita Mono,monospace");
+    } else {
+        Font::set_font(Font::Helvetica, " Adwaita Sans");
+        Font::set_font(Font::HelveticaBold, "BAdwaita Sans");
+        Font::set_font(Font::Courier, " Adwaita Mono");
+    }
+    app::set_frame_type_cb(FrameType::RFlatBox, drawing::control_box, 1, 1, 2, 2);
     app::set_visible_focus(true);
     app::set_menu_linespacing(7);
     let (sender, receiver) = app::channel::<Message>();
@@ -171,6 +185,8 @@ pub fn run() -> anyhow::Result<()> {
     window.set_icon(Some(app_icon.to_rgb()?));
     app_icon.scale(32, 32, true, true);
     let mut root = Flex::default_fill().column();
+    root.set_frame(FrameType::FlatBox);
+    root.set_pad(0);
     root.set_color(color(BG));
     let mut header = Frame::default();
     header.draw(move |frame| {
@@ -195,16 +211,20 @@ pub fn run() -> anyhow::Result<()> {
 
     let pages = Flex::default().column();
     let mut body = Flex::default().column();
+    // Clear the gaps left by the previous orientation, including table margins.
+    body.set_frame(FrameType::FlatBox);
+    body.set_color(color(BG));
+    body.set_pad(0);
     let mut dashboard = components::dashboard(&state, &icons, &hover, sender);
     let mut breakdown = Flex::default().column();
     let mut table_bar = Flex::default().row();
-    table_bar.set_margin(12);
+    table_bar.set_margins(14, 0, 14, 8);
     table_bar.set_pad(7);
     let mut detail = Frame::default().with_label("Desglose");
     detail.set_align(Align::Left | Align::Inside);
     detail.set_label_color(color(FG));
     detail.set_label_font(Font::HelveticaBold);
-    detail.set_label_size(17);
+    detail.set_label_size(15);
     let mut export = button("Exportar CSV");
     export.set_tooltip("Guardar el desglose con los filtros y el orden actuales");
     export.emit(sender, Message::Export);
@@ -221,7 +241,7 @@ pub fn run() -> anyhow::Result<()> {
     breakdown_switch.end();
     table_bar.fixed(&breakdown_switch, 163);
     table_bar.end();
-    breakdown.fixed(&table_bar, 56);
+    breakdown.fixed(&table_bar, 42);
     let mut table = components::breakdown_table(&state, &icons, sender);
     breakdown.end();
     body.end();
@@ -291,7 +311,13 @@ pub fn run() -> anyhow::Result<()> {
                     model.activate();
                     export.activate();
                 }
-                Err(error) => live.error = error,
+                Err(error) => {
+                    live.error = error;
+                    project.activate();
+                    agent.activate();
+                    provider.activate();
+                    model.activate();
+                }
             }
             live.update();
             drop(live);
@@ -373,14 +399,7 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 Message::Period => {
                     let before = live.view.filters.period;
-                    live.view.filters.period = match period.value() {
-                        0 => Period::Hours24,
-                        1 => Period::Days7,
-                        3 => Period::Days90,
-                        4 => Period::All,
-                        5 => custom.unwrap_or(before),
-                        _ => Period::Days30,
-                    };
+                    live.view.filters.period = period_from_choice(period.value(), custom, before);
                     set_period(&mut period, live.view.filters.period);
                 }
                 Message::Metric(metric) => {
@@ -447,6 +466,7 @@ pub fn run() -> anyhow::Result<()> {
                 hover.set(None);
                 components::label_layout(&mut layout_button, layout);
                 components::arrange_body(&mut body, &dashboard, layout);
+                window.redraw();
                 table_widths(&mut table);
                 repaint(&state.borrow(), &mut dashboard, &mut table, &mut status);
                 continue;
@@ -469,7 +489,7 @@ pub fn run() -> anyhow::Result<()> {
 fn repaint(state: &State, dashboard: &mut Frame, table: &mut Table, status: &mut Frame) {
     dashboard.redraw();
     table.set_rows(i32::try_from(state.report.row_labels.len()).unwrap_or(i32::MAX));
-    table.set_row_height_all(37);
+    table.set_row_height_all(42);
     table.redraw();
     let label = if state.loading {
         "Leyendo historial local…".into()

@@ -20,11 +20,11 @@ pub(super) fn deduplicate(records: Vec<Record>) -> Vec<Record> {
                 if slot == entries.len() {
                     slot = root;
                 } else if slot != root {
-                    let duplicate = entries[root].take().expect("deduplication root");
-                    merge_record(
-                        entries[slot].as_mut().expect("deduplication root"),
-                        duplicate,
-                    );
+                    if let (Some(duplicate), Some(target)) =
+                        (entries[root].take(), entries[slot].as_mut())
+                    {
+                        merge_record(target, duplicate);
+                    }
                     redirects[root] = slot;
                 }
             }
@@ -34,7 +34,10 @@ pub(super) fn deduplicate(records: Vec<Record>) -> Vec<Record> {
             entries.push(Some(record));
             redirects.push(slot);
         } else {
-            merge_record(entries[slot].as_mut().expect("deduplication root"), record);
+            match entries[slot].as_mut() {
+                Some(old) => merge_record(old, record),
+                None => entries[slot] = Some(record),
+            }
         }
         for key in keys {
             ids.insert((agent, key), slot);

@@ -556,6 +556,10 @@ pub fn project_agents(records: &[Record], project: &ProjectFilter) -> BTreeSet<A
         .collect()
 }
 
+pub fn provider_sort_key(key: &str) -> (bool, String) {
+    (key == "unknown", provider_label(key).to_ascii_lowercase())
+}
+
 pub fn providers(records: &[Record], project: &ProjectFilter, agent: Option<Agent>) -> Vec<String> {
     let mut keys: Vec<_> = records
         .iter()
@@ -565,7 +569,7 @@ pub fn providers(records: &[Record], project: &ProjectFilter, agent: Option<Agen
         .into_iter()
         .map(Cow::into_owned)
         .collect();
-    keys.sort_by_key(|key| (key == "unknown", provider_label(key).to_ascii_lowercase()));
+    keys.sort_by_key(|key| provider_sort_key(key));
     keys
 }
 

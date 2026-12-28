@@ -1,11 +1,10 @@
-use super::{ACCENT, BG, FG, LINE, MUTED, SURFACE, button, choice, color, drawing};
+use super::{ACCENT, BG, FG, LINE, MUTED, PANEL, SURFACE, button, choice, color, drawing};
 use crate::usage::{
     Metric, PriceOrigin, RateDetail, SessionRow, Speed, Totals, compact, provider_label,
     sort_sessions,
 };
 use fltk::{
     app,
-    browser::HoldBrowser,
     enums::{Align, Event, Font, FrameType, Shortcut},
     frame::Frame,
     group::Flex,
@@ -14,7 +13,7 @@ use fltk::{
     text::{TextBuffer, TextDisplay, WrapMode},
     window::Window,
 };
-use std::{cell::RefCell, fmt::Write, path::Path, rc::Rc};
+use std::{cell::RefCell, path::Path, rc::Rc};
 
 pub(super) fn show(mut window: Window) {
     window.make_modal(true);
@@ -23,120 +22,8 @@ pub(super) fn show(mut window: Window) {
     app::delete_widget(window);
 }
 
-pub(super) fn pricing(title: &str, totals: Totals, groups: &[RateDetail<'_>]) -> Window {
-    let mut window = dialog("Detalle de tarifas", 975, 460);
-    let mut root = layout();
-    let heading = caption(
-        &format!(
-            "{}  ·  {}  ·  {}",
-            single_line(title),
-            totals.price_label(),
-            totals.price_source()
-        ),
-        16,
-    );
-    root.fixed(&heading, 30);
-
-    let mut body = Flex::default().row();
-    body.set_pad(12);
-    let mut sources = HoldBrowser::default();
-    sources.set_frame(FrameType::FlatBox);
-    sources.set_color(color(SURFACE));
-    sources.set_selection_color(color(ACCENT));
-    sources.set_text_size(13);
-    sources.set_format_char('\0');
-    body.fixed(&sources, 325);
-    let (_, mut text) = display(WrapMode::None);
-    body.end();
-
-    let pages: Vec<String> = groups
-        .iter()
-        .map(|group| {
-            sources.add(&single_line(&format!(
-                "{}  ·  {}  ·  {}",
-                group.model,
-                group.agent.label(),
-                origin_label(group.origin)
-            )));
-            rate_text(group)
-        })
-        .collect();
-    if let Some(first) = pages.first() {
-        text.set_text(first);
-        sources.select(1);
-    } else {
-        text.set_text("No hay registros para este detalle.");
-    }
-    sources.set_callback(move |browser| {
-        if let Some(page) = pages.get((browser.value() - 1) as usize) {
-            text.set_text(page);
-        }
-    });
-    finish(&mut window, &mut root);
-    window
-}
-
-fn rate_text(group: &RateDetail<'_>) -> String {
-    let amounts = &group.amounts;
-    let totals = amounts.totals;
-    let mut value = format!(
-        "Modelo: {}\nAgente: {}  ·  Proveedor: {}\nOrigen: {}\n",
-        single_line(group.model),
-        group.agent.label(),
-        single_line(provider_label(&group.provider)),
-        origin_label(group.origin)
-    );
-    if let PriceOrigin::Catalog {
-        key, above_input, ..
-    } = group.origin
-    {
-        let _ = writeln!(value, "Tarifa aplicada: {key}");
-        if let Some(threshold) = above_input {
-            let _ = writeln!(
-                value,
-                "Tramo: más de {threshold} tokens de entrada por solicitud"
-            );
-        }
-    }
-    let records = totals.reported + totals.estimated + totals.unpriced;
-    let _ = writeln!(
-        value,
-        "Total: {}  ·  {records} registros\n",
-        totals.price_label()
-    );
-    let _ = writeln!(
-        value,
-        "{:<19} {:>13} {:>15} {:>14}",
-        "Concepto", "Tokens", "US$/1M tokens", "Importe (US$)"
-    );
-    let tokens = totals.tokens;
-    for (index, name, count) in [
-        (0, "Entrada sin caché", tokens.input),
-        (1, "Salida", tokens.output),
-        (2, "Lectura de caché", tokens.read),
-        (3, "Escritura de caché", tokens.write),
-    ] {
-        let rate = amounts.rates.map(|values| values[index] * 1_000_000.0);
-        let charge = amounts.charges.map(|values| values[index]);
-        let _ = writeln!(
-            value,
-            "{name:<19} {count:>13} {:>15} {:>14}",
-            amount(rate),
-            amount(charge)
-        );
-    }
-    if let Some(value_without_breakdown) = amounts.without_breakdown {
-        let _ = writeln!(
-            value,
-            "\nImporte guardado sin desglose: {} US$",
-            amount(Some(value_without_breakdown))
-        );
-    }
-    if group.origin == PriceOrigin::Unpriced {
-        value.push_str("\nEste registro carece de coste guardado y de tarifa en el catálogo.");
-    }
-    value
-}
+mod rates;
+pub(super) use rates::pricing;
 
 fn origin_label(origin: PriceOrigin<'_>) -> String {
     match origin {
@@ -157,22 +44,6 @@ fn origin_label(origin: PriceOrigin<'_>) -> String {
         }
         PriceOrigin::Unpriced => "Sin tarifa".into(),
     }
-}
-
-fn amount(value: Option<f64>) -> String {
-    value.map_or_else(
-        || "—".into(),
-        |value| {
-            if value > 0.0 && value < 0.000_001 {
-                format!("{value:.2e}").replace('.', ",")
-            } else {
-                format!("{value:.6}")
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-                    .replace('.', ",")
-            }
-        },
-    )
 }
 
 pub(super) fn sessions(title: &str, mut rows: Vec<SessionRow>, metric: Metric) -> Window {
@@ -249,7 +120,7 @@ pub(super) fn sessions(title: &str, mut rows: Vec<SessionRow>, metric: Metric) -
             } else if row % 2 == 0 {
                 BG
             } else {
-                0x151c21
+                PANEL
             };
             drawing::fill(drawing::Rect::new(x, y, w, h), background);
             drawing::text(
@@ -319,7 +190,7 @@ fn describe_session(buffer: &mut TextBuffer, row: Option<&SessionRow>) {
             row.project.as_deref().map(single_line).unwrap_or_else(|| "Sin proyecto en el historial".into()),
             row.agent.label(),
             single_line(&row.models),
-            compact(tokens.input), compact(tokens.output), compact(tokens.read), compact(tokens.write),
+            rates::count(tokens.input), rates::count(tokens.output), rates::count(tokens.read), rates::count(tokens.write),
             row.totals.price_source()
         ));
     } else {
@@ -381,7 +252,7 @@ fn display(wrap: WrapMode) -> (TextDisplay, TextBuffer) {
     display.set_frame(FrameType::FlatBox);
     display.set_text_color(color(FG));
     display.set_selection_color(color(LINE));
-    display.set_text_font(Font::Courier);
+    display.set_text_font(Font::Helvetica);
     display.set_text_size(13);
     display.wrap_mode(wrap, 0);
     (display, buffer)

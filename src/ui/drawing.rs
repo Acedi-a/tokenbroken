@@ -86,20 +86,9 @@ impl Icons {
             .map(|(_, image)| image)
     }
 
-    fn draw(&mut self, agent: Agent, x: i32, y: i32) {
-        rounded(Rect::new(x, y, 25, 25), 5, SURFACE);
+    fn draw_small(&mut self, agent: Agent, x: i32, y: i32) {
         if let Some((_, image)) = self.0.iter_mut().find(|(kind, _)| *kind == agent) {
-            image.draw(x + 3, y + 3, 19, 19);
-        } else {
-            let name = agent.label();
-            text(
-                &name[..1],
-                Rect::new(x, y, 25, 25),
-                13,
-                series(agent),
-                Font::HelveticaBold,
-                Align::Center,
-            );
+            image.draw(x, y, 19, 19);
         }
     }
 }
@@ -116,15 +105,34 @@ pub fn header(x: i32, y: i32, w: i32, h: i32, icon: &mut SvgImage) {
         Font::HelveticaBold,
         Align::Left,
     );
+    rounded(Rect::new(x + w - 148, y + 14, 132, 30), 15, SURFACE);
     text(
         "Historial local",
-        Rect::new(x + w - 170, y + 8, 153, 42),
+        Rect::new(x + w - 129, y + 8, 98, 42),
         13,
         MUTED,
         Font::Helvetica,
         Align::Right,
     );
-    draw::draw_circle_fill(x + w - 116, y + 26, 6, color(ACCENT));
+    draw::draw_circle_fill(x + w - 135, y + 26, 6, color(0x66dfae));
+}
+
+pub(super) fn control_box(x: i32, y: i32, w: i32, h: i32, tint: fltk::enums::Color) {
+    draw::set_draw_color(tint);
+    draw::draw_rounded_rectf(x, y, w, h, 7);
+    if tint == color(SURFACE) {
+        draw::set_draw_color(color(LINE));
+        draw::draw_rounded_rect(x, y, w, h, 7);
+    }
+}
+
+fn panel(bounds: Rect) {
+    rounded(bounds, 11, LINE);
+    rounded(
+        Rect::new(bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2),
+        10,
+        PANEL,
+    );
 }
 
 pub(super) fn selector(control: &mut Choice) {
@@ -137,16 +145,10 @@ pub(super) fn selector_with_icon(control: &mut Choice, label: &str, icon: Option
     if bounds.w <= 29 || bounds.h < 6 {
         return;
     }
-    rounded(bounds, bounds.h / 2, SURFACE);
+    control_box(bounds.x, bounds.y, bounds.w, bounds.h, color(SURFACE));
     if control.has_focus() {
         draw::set_draw_color(color(ACCENT));
-        draw::draw_rounded_rect(
-            bounds.x + 1,
-            bounds.y + 1,
-            bounds.w - 2,
-            bounds.h - 2,
-            (bounds.h - 2) / 2,
-        );
+        draw::draw_rounded_rect(bounds.x + 1, bounds.y + 1, bounds.w - 2, bounds.h - 2, 6);
     }
 
     let mut left = bounds.x + 8;
@@ -193,12 +195,12 @@ pub(super) fn selector_with_icon(control: &mut Choice, label: &str, icon: Option
     draw::draw_line(x, y + 2, x + 4, y - 2);
 }
 
-fn panels(area: Rect, layout: Layout) -> (Rect, Rect, Rect) {
+fn panels(area: Rect, layout: Layout, agents: usize) -> (Rect, Rect, Rect) {
     let x = area.x + 14;
     let y = area.y;
     let width = area.w - 28;
     if layout == Layout::Columns {
-        let summary_height = 247;
+        let summary_height = (78 + agents as i32 * 52).clamp(137, (area.h - 265).max(247));
         let metrics_y = area.bottom() - 110;
         let chart_y = y + summary_height + 10;
         return (
@@ -208,125 +210,139 @@ fn panels(area: Rect, layout: Layout) -> (Rect, Rect, Rect) {
         );
     }
     let summary = (width * 29 / 100).clamp(241, 329);
-    let height = area.h - 113;
+    let spacing = ((area.h - 360) / 3).clamp(0, 28);
+    let height = area.h - 140 - spacing;
     (
         Rect::new(x, y, summary, height),
         Rect::new(x + summary + 12, y, width - summary - 12, height),
-        Rect::new(x, y + height + 12, width, 56),
+        Rect::new(x, y + height + 12, width, 70 + spacing / 2),
     )
 }
 
-fn chart_bounds(panel: Rect, layout: Layout) -> Rect {
-    let padding = if layout == Layout::Columns { 108 } else { 124 };
-    Rect::new(panel.x + 67, panel.y + 60, panel.w - 88, panel.h - padding)
+fn chart_bounds(panel: Rect) -> Rect {
+    Rect::new(panel.x + 67, panel.y + 45, panel.w - 88, panel.h - 77)
 }
 
-pub(super) fn plot_bounds(frame: &Frame, layout: Layout) -> Rect {
+pub(super) fn plot_bounds(frame: &Frame, state: &State) -> Rect {
     let area = Rect::new(frame.x(), frame.y(), frame.w(), frame.h());
-    chart_bounds(panels(area, layout).1, layout)
+    chart_bounds(panels(area, state.view.layout, state.report.agents.len()).1)
 }
 
 pub(super) fn dashboard(frame: &Frame, state: &State, icons: &mut Icons, hover: Option<i32>) {
     let area = Rect::new(frame.x(), frame.y(), frame.w(), frame.h());
     let layout = state.view.layout;
-    let (summary, chart, metrics) = panels(area, layout);
+    let (summary, chart, metrics) = panels(area, layout, state.report.agents.len());
+    draw::push_clip(area.x, area.y, area.w, area.h);
     fill(area, BG);
     draw_summary(summary, state, icons);
-    draw_chart(chart, state, hover);
     draw_metrics(metrics, state);
+    draw_chart(chart, state, hover, icons);
+    draw::pop_clip();
 }
 
 fn draw_summary(left: Rect, state: &State, icons: &mut Icons) {
-    rounded(left, 10, PANEL);
     let report = &state.report;
-    let total = report.total;
     let metric = state.view.filters.metric;
+    let count = report.agents.len() as i32;
+    let gap = ((left.h - 70) / count.max(1)).min(58);
+    let dense = gap < 36;
     let headline = match metric {
-        Metric::Tokens => compact(total.tokens.total()),
-        Metric::Cost => total.price_label(),
+        Metric::Tokens => compact(report.total.tokens.total()),
+        Metric::Cost => report.total.price_label(),
     };
-    let x = left.x + 14;
-    let small = left.h < (116 + report.agents.len() as i32 * 31 + 2).max(295);
-    let (amount_y, amount_size, divider, first_row, row_gap) = if small {
-        (24, 28, 61, 67, 25)
-    } else {
-        (31, 37, 105, 116, 31)
-    };
-    text(
-        match metric {
-            Metric::Tokens => "Tokens procesados",
-            Metric::Cost => "Coste equivalente de API",
-        },
-        Rect::new(x, left.y + 12, left.w - if small { 106 } else { 28 }, 16),
-        12,
-        MUTED,
-        Font::Helvetica,
-        Align::Left,
-    );
+    draw::set_font(Font::HelveticaBold, 36);
+    let size = (36 * left.w / draw::measure(&headline, false).0.max(1)).clamp(21, 36);
     text(
         &headline,
-        Rect::new(
-            x,
-            left.y + amount_y,
-            left.w - 27,
-            if small { 35 } else { 43 },
-        ),
-        amount_size,
+        Rect::new(left.x, left.y, left.w, 43),
+        size,
         FG,
         Font::HelveticaBold,
         Align::Left,
     );
     text(
         &format!("{} sesiones", report.sessions),
-        if small {
-            Rect::new(left.right() - 91, left.y + 11, 77, 18)
-        } else {
-            Rect::new(x, left.y + 77, left.w - 28, 18)
-        },
-        if small { 11 } else { 12 },
+        Rect::new(left.x, left.y + 43, left.w, 17),
+        12,
         MUTED,
         Font::Helvetica,
-        if small { Align::Right } else { Align::Left },
+        Align::Left,
     );
-    hline(x, left.y + divider, left.w - 28, LINE);
     for (index, row) in report.agents.iter().enumerate() {
-        let y = left.y + first_row + index as i32 * row_gap;
-        icons.draw(row.agent, x, y + if small { 0 } else { 2 });
-        let amount = match metric {
-            Metric::Tokens => compact(row.totals.tokens.total()),
-            Metric::Cost => row.totals.price_label(),
+        let y = left.y + 70 + index as i32 * gap;
+        let tokens = compact(row.totals.tokens.total());
+        let cost = row.totals.price_label();
+        let (amount, extra) = match metric {
+            Metric::Tokens => (tokens, cost),
+            Metric::Cost => (cost, format!("{tokens} tokens")),
         };
-        let extra = match metric {
-            Metric::Tokens => row.totals.price_label(),
-            Metric::Cost => compact(row.totals.tokens.total()) + " tokens",
+        let share = report.proportion(row.totals, metric) * 100.0;
+        let pct = if share > 0.0 && share < 0.1 {
+            "<0,1%".into()
+        } else {
+            format!("{share:.1}%").replace('.', ",")
         };
-        let label_height = if small { 13 } else { 15 };
+        draw::draw_circle_fill(left.x, y + 6, 8, color(series(row.agent)));
+        icons.draw_small(row.agent, left.x + 14, y + 1);
+        let x = left.x + 38;
+        let amount_w = if metric == Metric::Tokens { 66 } else { 100 };
+        let name = row.agent.label();
+        draw::set_font(Font::Helvetica, 14);
+        let sessions_x = x + draw::measure(name, false).0 + 7;
+        let available = left.right() - amount_w - sessions_x;
         text(
-            row.agent.label(),
-            Rect::new(x + 33, y, left.w - 126, label_height),
-            12,
+            name,
+            Rect::new(x, y, left.w - 38 - amount_w, 20),
+            14,
             FG,
-            Font::HelveticaBold,
-            Align::Left,
-        );
-        text(
-            &format!("{} ses. · {extra}", row.sessions),
-            Rect::new(x + 33, y + label_height, left.w - 105, label_height),
-            11,
-            MUTED,
             Font::Helvetica,
             Align::Left,
         );
         text(
             &amount,
-            Rect::new(left.right() - 94, y, 80, 16),
-            12,
-            series(row.agent),
+            Rect::new(left.right() - amount_w, y, amount_w, 20),
+            14,
+            FG,
             Font::HelveticaBold,
             Align::Right,
         );
+        let sessions = if available >= 93 {
+            format!("{} sesiones", row.sessions)
+        } else {
+            format!("{} ses.", row.sessions)
+        };
+        if available >= 56 {
+            text(
+                &sessions,
+                Rect::new(sessions_x, y, available, 20),
+                11,
+                MUTED,
+                Font::Helvetica,
+                Align::Left,
+            );
+        }
+        if !dense {
+            let unit = if metric == Metric::Tokens {
+                "de los tokens"
+            } else {
+                "del coste"
+            };
+            let detail = if available >= 56 {
+                format!("{pct} {unit} · {extra}")
+            } else {
+                format!("{sessions} · {pct} · {extra}")
+            };
+            text(
+                &detail,
+                Rect::new(left.x, y + 19, left.w, 16),
+                12,
+                MUTED,
+                Font::Helvetica,
+                Align::Left,
+            );
+        }
     }
-    if report.agents.is_empty() {
+    if count == 0 {
         let message = if state.loading {
             "Leyendo registros…"
         } else {
@@ -334,8 +350,8 @@ fn draw_summary(left: Rect, state: &State, icons: &mut Icons) {
         };
         text(
             message,
-            Rect::new(x, left.y + first_row + 8, left.w - 28, 21),
-            12,
+            Rect::new(left.x, left.y + 78, left.w, 21),
+            13,
             MUTED,
             Font::Helvetica,
             Align::Left,
@@ -343,39 +359,20 @@ fn draw_summary(left: Rect, state: &State, icons: &mut Icons) {
     }
 }
 
-fn draw_chart(right: Rect, state: &State, hover: Option<i32>) {
-    rounded(right, 10, PANEL);
-    let metric = state.view.filters.metric;
-    let title = match metric {
-        Metric::Tokens => "Consumo",
-        Metric::Cost => "Coste",
+fn draw_chart(right: Rect, state: &State, hover: Option<i32>, icons: &mut Icons) {
+    let title = match state.view.filters.metric {
+        Metric::Tokens => "Tokens procesados",
+        Metric::Cost => "Coste equivalente",
     };
     text(
         &format!("{title} {}", state.report.grouping),
-        Rect::new(right.x + 15, right.y + 11, right.w - 30, 23),
-        17,
+        Rect::new(right.x + 4, right.y + 4, right.w - 8, 23),
+        15,
         FG,
         Font::HelveticaBold,
         Align::Left,
     );
-    text(
-        match (metric, state.view.layout) {
-            (Metric::Tokens, Layout::Columns) => "Tokens por agente · Pulsa para ver sesiones",
-            (Metric::Cost, Layout::Columns) => "USD por agente · Pulsa para ver sesiones",
-            (Metric::Tokens, Layout::Stacked) => {
-                "Tokens por agente · Haz clic en la gráfica para ver sesiones"
-            }
-            (Metric::Cost, Layout::Stacked) => {
-                "USD por agente · Haz clic en la gráfica para ver sesiones"
-            }
-        },
-        Rect::new(right.x + 15, right.y + 35, right.w - 30, 17),
-        11,
-        MUTED,
-        Font::Helvetica,
-        Align::Left,
-    );
-    plot(chart_bounds(right, state.view.layout), state, hover);
+    plot(chart_bounds(right), state, hover, icons);
 }
 
 fn draw_metrics(bounds: Rect, state: &State) {
@@ -395,19 +392,25 @@ fn draw_metrics(bounds: Rect, state: &State) {
             },
         ),
     ];
-    rounded(bounds, 8, PANEL);
+    if !columns {
+        text(
+            "Totales",
+            Rect::new(bounds.x, bounds.y, bounds.w, 20),
+            15,
+            FG,
+            Font::HelveticaBold,
+            Align::Left,
+        );
+    }
     let per_row = if columns { 3 } else { 5 };
     let metric_width = bounds.w / per_row;
     for (index, (name, value)) in metrics.into_iter().enumerate() {
         let index = index as i32;
         let left = bounds.x + index % per_row * metric_width;
-        let y = bounds.y + index / per_row * 42;
-        if index % per_row > 0 {
-            vline(left, y + 10, if columns { 28 } else { 36 }, LINE);
-        }
+        let y = bounds.y + if columns { index / per_row * 42 } else { 23 };
         text(
             name,
-            Rect::new(left + 10, y + 4, metric_width - 16, 18),
+            Rect::new(left, y + 4, metric_width - 5, 18),
             11,
             MUTED,
             Font::Helvetica,
@@ -415,7 +418,7 @@ fn draw_metrics(bounds: Rect, state: &State) {
         );
         text(
             &value,
-            Rect::new(left + 10, y + 21, metric_width - 16, 24),
+            Rect::new(left, y + 21, metric_width - 5, 24),
             if columns { 16 } else { 18 },
             FG,
             Font::HelveticaBold,
@@ -423,7 +426,7 @@ fn draw_metrics(bounds: Rect, state: &State) {
         );
     }
     mix(
-        Rect::new(bounds.x, bounds.bottom() + 12, bounds.w, 33),
+        Rect::new(bounds.x, bounds.bottom() + 6, bounds.w, 33),
         total.tokens,
         !columns,
     );
@@ -438,10 +441,15 @@ mod tests {
         // The body begins below the header and toolbar and ends above the status bar.
         for (layout, width, height) in [(Layout::Stacked, 960, 360), (Layout::Columns, 384, 512)] {
             let area = Rect::new(0, 150, width, height);
-            let (summary, chart, metrics) = panels(area, layout);
-            let plot = chart_bounds(chart, layout);
+            let (summary, chart, metrics) = panels(area, layout, Agent::ALL.len());
+            let plot = chart_bounds(chart);
+            for x in [plot.x, plot.x + plot.w / 2, plot.right()] {
+                let tip = chart::tooltip_bounds(plot, x, Agent::ALL.len());
+                assert!(tip.x >= chart.x && tip.right() <= chart.right());
+                assert!(tip.y >= area.y && tip.bottom() <= chart.bottom());
+            }
             assert!(plot.w >= 70 && plot.h > 0);
-            assert!(plot.bottom() + 48 <= chart.bottom());
+            assert!(plot.bottom() + 32 <= chart.bottom());
             assert!(metrics.y > chart.bottom());
             assert!(metrics.bottom() + 18 <= area.bottom());
             if layout == Layout::Columns {
@@ -456,11 +464,11 @@ mod tests {
 
 fn series(agent: Agent) -> u32 {
     match agent {
-        Agent::Codex => 0x9bc6ff,
-        Agent::Antigravity => 0xbfa4f5,
-        Agent::Pi => 0x72d6bb,
+        Agent::Codex => 0xf1f1f1,
+        Agent::Antigravity => 0xa48bf5,
+        Agent::Pi => 0x50b69e,
         Agent::Omp => 0xff9e79,
-        Agent::OpenCode => 0xf0bd82,
+        Agent::OpenCode => 0x64b2da,
         Agent::CommandCode => 0xed9aac,
         Agent::Hermes => 0xe4da90,
     }

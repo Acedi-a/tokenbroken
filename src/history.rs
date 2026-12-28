@@ -61,6 +61,9 @@ pub fn scan() -> Result<History> {
     };
     let mut used = HashSet::new();
     let mut known = HashSet::new();
+    if let Some(db) = cache.as_mut() {
+        let _ = db.execute_batch("BEGIN IMMEDIATE");
+    }
     for (file, format) in sources {
         let canonical = file.canonicalize().unwrap_or(file);
         if !known.insert(canonical.clone()) {
@@ -120,6 +123,7 @@ pub fn scan() -> Result<History> {
         for key in saved.into_iter().filter(|key| !used.contains(key)) {
             let _ = db.execute("DELETE FROM files WHERE path = ?", [&key]);
         }
+        let _ = db.execute_batch("COMMIT");
     }
     antigravity::resolve_models(&mut history.records);
     history.records = deduplicate(history.records);

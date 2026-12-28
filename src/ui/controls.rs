@@ -54,9 +54,9 @@ pub(super) fn segmented_control() -> Flex {
 }
 
 pub(super) fn select_button(button: &mut Button, active: bool) {
-    button.set_color(color(if active { ACCENT } else { SURFACE }));
-    button.set_selection_color(color(if active { ACCENT } else { LINE }));
-    button.set_label_color(color(if active { BG } else { FG }));
+    button.set_color(color(if active { 0x343434 } else { SURFACE }));
+    button.set_selection_color(color(if active { 0x404040 } else { LINE }));
+    button.set_label_color(color(if active { FG } else { 0xcacaca }));
     button.redraw();
 }
 

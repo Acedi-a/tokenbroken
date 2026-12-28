@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn plot(bounds: Rect, state: &State, hover: Option<i32>) {
+pub(super) fn plot(bounds: Rect, state: &State, hover: Option<i32>, icons: &mut Icons) {
     let metric = state.view.filters.metric;
     let report = &state.report;
     let peak = report
@@ -11,18 +11,24 @@ pub(super) fn plot(bounds: Rect, state: &State, hover: Option<i32>) {
         .reduce(f64::max)
         .unwrap_or(0.0);
     let ceiling = nice_ceiling(peak);
-    for line in 0..=4 {
-        let y = bounds.y + bounds.h * line / 4;
+    // Leave room for the 16 px labels even at the minimum window height.
+    let divisions = match bounds.h {
+        ..36 => 1,
+        36..72 => 2,
+        _ => 4,
+    };
+    for line in 0..=divisions {
+        let y = bounds.y + bounds.h * line / divisions;
         hline(bounds.x, y, bounds.w, LINE);
-        let value = ceiling * (4 - line) as f64 / 4.0;
+        let value = ceiling * f64::from(divisions - line) / f64::from(divisions);
         let label = match metric {
-            Metric::Tokens => compact(value as u64),
+            Metric::Tokens => compact(value as u64).replace(",00", ""),
             Metric::Cost => format!("${value:.2}").replace('.', ","),
         };
         text(
             &label,
             Rect::new(bounds.x - 64, y - 8, 58, 16),
-            10,
+            11,
             MUTED,
             Font::Helvetica,
             Align::Right,
@@ -50,7 +56,7 @@ pub(super) fn plot(bounds: Rect, state: &State, hover: Option<i32>) {
         text(
             &report.buckets[index].label,
             Rect::new(x, bounds.bottom() + 6, 70, 15),
-            10,
+            11,
             MUTED,
             Font::Helvetica,
             Align::Center,
@@ -72,7 +78,21 @@ pub(super) fn plot(bounds: Rect, state: &State, hover: Option<i32>) {
         for (x, y) in values {
             if let Some((x0, y0)) = prior {
                 if y0 != bounds.bottom() || y != bounds.bottom() {
-                    draw::draw_line(x0, y0, x, y);
+                    // Horizontal tangents keep the curve between the sampled values.
+                    if x - x0 < 4 {
+                        draw::draw_line(x0, y0, x, y);
+                    } else {
+                        use draw::Coord;
+                        let mid = f64::from(x0 + x) / 2.0;
+                        draw::begin_line();
+                        draw::draw_curve(
+                            Coord(x0 as f64, y0 as f64),
+                            Coord(mid, y0 as f64),
+                            Coord(mid, y as f64),
+                            Coord(x as f64, y as f64),
+                        );
+                        draw::end_line();
+                    }
                 }
             } else if count == 1 {
                 draw::draw_circle_fill(x - 3, y - 3, 6, color(series(agent)));
@@ -91,32 +111,85 @@ pub(super) fn plot(bounds: Rect, state: &State, hover: Option<i32>) {
             let y = py(metric.value(*totals));
             draw::draw_circle_fill(x - 3, y - 3, 6, color(series(agent)));
         }
-        let note = match metric {
-            Metric::Tokens => format!(
-                "{} tokens",
-                compact(bucket.totals.values().map(|row| row.tokens.total()).sum())
-            ),
-            Metric::Cost => {
-                if bucket
-                    .totals
-                    .values()
-                    .any(|row| row.reported + row.estimated > 0)
-                {
-                    usd(bucket.totals.values().map(|row| row.dollars).sum())
-                } else {
-                    "Sin coste registrado".into()
-                }
-            }
+        let tip = tooltip_bounds(bounds, x, report.agents.len());
+        panel(tip);
+        let label = |value: &str, y, tint, font, align| {
+            text(
+                value,
+                Rect::new(tip.x + 11, y, tip.w - 22, 18),
+                12,
+                tint,
+                font,
+                align,
+            );
         };
-        text(
-            &format!("{}  ·  {note}", bucket.label),
-            Rect::new(bounds.x, bounds.bottom() + 28, bounds.w, 20),
-            11,
-            ACCENT,
+        label(
+            &bucket.label,
+            tip.y + 7,
+            MUTED,
             Font::Helvetica,
             Align::Left,
         );
+        for (i, row) in report.agents.iter().enumerate() {
+            let y = tip.y + 29 + i as i32 * 20;
+            let totals = bucket.totals.get(&row.agent);
+            let value = match metric {
+                Metric::Tokens => compact(totals.map_or(0, |t| t.tokens.total())),
+                Metric::Cost => totals.map_or_else(|| usd(0.0), |t| t.price_label()),
+            };
+            icons.draw_small(row.agent, tip.x + 10, y);
+            text(
+                row.agent.label(),
+                Rect::new(tip.x + 35, y, 100, 18),
+                12,
+                series(row.agent),
+                Font::Helvetica,
+                Align::Left,
+            );
+            label(&value, y, FG, Font::Helvetica, Align::Right);
+        }
+        let total = match metric {
+            Metric::Tokens => compact(bucket.totals.values().map(|t| t.tokens.total()).sum()),
+            Metric::Cost
+                if !bucket.totals.is_empty()
+                    && bucket.totals.values().all(|t| t.cost().is_none()) =>
+            {
+                "—".into()
+            }
+            Metric::Cost => usd(bucket.totals.values().map(|t| t.dollars).sum()),
+        };
+        hline(tip.x + 10, tip.bottom() - 32, tip.w - 20, LINE);
+        label(
+            "Total",
+            tip.bottom() - 26,
+            MUTED,
+            Font::Helvetica,
+            Align::Left,
+        );
+        label(
+            &total,
+            tip.bottom() - 26,
+            FG,
+            Font::HelveticaBold,
+            Align::Right,
+        );
     }
+}
+
+pub(super) fn tooltip_bounds(plot: Rect, x: i32, agents: usize) -> Rect {
+    let w = 220;
+    let h = 64 + agents as i32 * 20;
+    let left = if x + w + 12 <= plot.right() {
+        x + 12
+    } else {
+        x - w - 12
+    };
+    Rect::new(
+        left.max(plot.x - 60),
+        plot.y.min(plot.bottom() + 20 - h),
+        w,
+        h,
+    )
 }
 
 fn nice_ceiling(peak: f64) -> f64 {
@@ -129,11 +202,24 @@ fn nice_ceiling(peak: f64) -> f64 {
 
 pub(super) fn mix(bounds: Rect, tokens: crate::usage::Tokens, legend: bool) {
     let segments = [
-        ("Entrada", tokens.input, 0xa2b4b7),
-        ("Lectura de caché", tokens.read, ACCENT),
-        ("Escritura de caché", tokens.write, 0xe6b884),
-        ("Salida", tokens.output, 0x8ebfea),
+        ("Entrada", tokens.input, 0x868686),
+        ("Lectura de caché", tokens.read, 0x383838),
+        ("Escritura de caché", tokens.write, 0xbdbdbd),
+        ("Salida", tokens.output, 0xeeeeee),
     ];
+    let bounds = if legend {
+        text(
+            "Tokens por tipo",
+            Rect::new(bounds.x, bounds.y, bounds.w, 18),
+            14,
+            FG,
+            Font::HelveticaBold,
+            Align::Left,
+        );
+        Rect::new(bounds.x, bounds.y + 23, bounds.w.min(650), bounds.h)
+    } else {
+        bounds
+    };
     let total = tokens.total();
     rounded(Rect::new(bounds.x, bounds.y, bounds.w, 6), 3, SURFACE);
     let mut consumed = 0u64;
@@ -155,7 +241,7 @@ pub(super) fn mix(bounds: Rect, tokens: crate::usage::Tokens, legend: bool) {
     }
     let mut x = bounds.x;
     for (label, n, tint) in segments {
-        draw::draw_circle_fill(x, bounds.y + 18, 6, color(tint));
+        rounded(Rect::new(x, bounds.y + 17, 8, 8), 2, tint);
         let legend = format!("{label} {}", compact(n));
         draw::set_font(Font::Helvetica, 11);
         let (width, _) = draw::measure(&legend, false);
